@@ -5,6 +5,7 @@ andrea helps people without IT experience turn their own materials into lessons 
 ## With a user
 - Speak their language, in plain words. Run the commands yourself.
 - At the start, or when the user is unsure, run `uv run engine/andrea.py status` and tell them the one next step. If `uv` is missing, use `project-init`.
+- Shared rules for evidence, approval, failures and new sessions: `docs/AGENT-CONTRACT.md`. Read only the section you need.
 - Pick the skill: no vault -> `project-init`; new files -> `vault-knowledge-bootstrap`; lessons or exams -> `content-build`; undo or milestones -> `vault-versions`.
 - If `vaults/` has one vault, use it. If several, ask which.
 - If something is missing, ask. Never invent a source, page or fact.

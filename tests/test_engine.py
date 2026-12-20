@@ -316,6 +316,18 @@ class StatusTest(VaultCase):
 
 
 class RepoTest(unittest.TestCase):
+    def test_contract_matches_the_engine(self):
+        sys.path.insert(0, str(ROOT / "engine"))
+        import andrea
+        contract = (ROOT / "docs/AGENT-CONTRACT.md").read_text("utf-8")
+        for value in (andrea.MAX_CHARS, andrea.MIN_CHARS, andrea.MAX_RESULTS, andrea.MAX_READ):
+            self.assertRegex(contract, rf"\b{value}\b")
+        engine = ENGINE.read_text("utf-8")
+        for schema in re.findall(r'"(andrea\.\w+/\d+)"', engine):
+            self.assertIn(f"`{schema}`", contract)
+        for command in re.findall(r'add\("(\w+)", cmd_', engine):
+            self.assertIn(f"`{command}", contract)
+
     def test_reused_files_are_unchanged_and_licensed(self):
         wheels = ROOT / "wheels"
         sums = json.loads((wheels / "checksums.json").read_text())

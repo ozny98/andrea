@@ -14,7 +14,7 @@ Read `Guide/Teaching-profile.md`, `Guide/Preferences.md` and `2-Knowledge/Map.md
 If new files are in `1-Materials`, offer to prepare them first.
 
 ## 2. Find evidence
-Use `search` with several wordings, then `read`. If the materials don't cover something, say so and offer: leave it out, add a file, or use general knowledge clearly marked **"Not from your materials"**.
+Follow "Find evidence" in `docs/AGENT-CONTRACT.md`. If the materials don't cover something, say so and offer: leave it out, add a file, or use general knowledge clearly marked **"Not from your materials"**.
 
 ## 3. Agree on the outline
 Read only the guide you need from `wheels/`:
@@ -31,8 +31,8 @@ These guides come from other projects and were written mostly for universities. 
 Show a short outline in plain words and wait for a yes before writing. For an exam: topics, number and type of questions, marks, estimated time. For a lesson: parts with minutes. Include any gaps in the materials. Skip this for small edits.
 
 ## 4. Write
-Run `save "vaults/<name>" "Before <title>"`, then write to `3-Drafts/<title>.md`.
-- Copy citations exactly from `cite:` lines.
+Run `save "vaults/<name>" "Before <title>"`, then create `3-Drafts/<title>.md` with the agreed outline and replace it as you write, so that another session can continue.
+- Copy citations exactly from `cite`.
 - Solve every exercise independently before looking at your answer key, with a separate subagent if you can, and fix every difference. Calculate with code where possible.
 - For exams, make marks add up and match the profile.
 - Put solutions, marking scheme and teacher notes at the end, after a line containing only `%%teacher-only%%`.
