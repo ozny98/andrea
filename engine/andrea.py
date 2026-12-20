@@ -31,6 +31,8 @@ TEXT_TYPES = {".md", ".txt"}
 DOCLING_ONLY = {".docx", ".pptx", ".html"}
 SUPPORTED = TEXT_TYPES | DOCLING_ONLY | {".pdf"}
 CHUNK = 1200
+MAX_RESULTS, MAX_READ = 30, 20  # passages per command
+MAX_CHARS, MIN_CHARS = 12000, 500  # JSON output budget: default and smallest allowed
 TEACHER_MARK = "%%teacher-only%%"
 ID_RE = re.compile(r"S-\d{4}-p\d{4}-[0-9a-f]{8}")
 CITE_RE = re.compile(
@@ -461,7 +463,8 @@ def cite(row: dict) -> str:
     return f"[[{row['path']}{anchor}|{label}]] %%{row['id']}%%"
 
 
-def search(vault: Path, query: str, limit: int, rows=None) -> list[dict]:
+def find(vault: Path, query: str, limit: int, rows=None) -> tuple[list[dict], int]:
+    """Return the best passages, best first, and how many matched in total."""
     rows = load_passages(vault) if rows is None else rows
     terms = []
     for word in re.findall(r"\w+", query.lower()):
@@ -477,26 +480,90 @@ def search(vault: Path, query: str, limit: int, rows=None) -> list[dict]:
     db.execute("CREATE VIRTUAL TABLE p USING fts5(id UNINDEXED, text, "
                "tokenize='unicode61 remove_diacritics 2')")
     db.executemany("INSERT INTO p VALUES (?, ?)", ((r["id"], r["text"]) for r in rows.values()))
+    match = " OR ".join(terms)
+    total = db.execute("SELECT count(*) FROM p WHERE p MATCH ?", (match,)).fetchone()[0]
     found = db.execute("SELECT id, snippet(p, 1, '', '', ' ... ', 28) FROM p WHERE p MATCH ? "
-                       "ORDER BY bm25(p), id LIMIT ?", (" OR ".join(terms), limit)).fetchall()
+                       "ORDER BY bm25(p), id LIMIT ?", (match, limit)).fetchall()
     db.close()
-    return [{**rows[i], "snippet": " ".join(s.split())} for i, s in found]
+    return [{**rows[i], "snippet": " ".join(s.split())} for i, s in found], total
+
+
+def budget(a) -> int:
+    if not a.json:
+        if a.max_chars is not None:
+            raise Problem("Use --max-chars together with --json.")
+        return 0
+    size = MAX_CHARS if a.max_chars is None else a.max_chars
+    if size < MIN_CHARS:
+        raise Problem(f"--max-chars must be at least {MIN_CHARS}.")
+    return size
+
+
+def fit(build, count: int, size: int) -> str:
+    """Return JSON with as many whole items as fit in `size` characters, best first.
+
+    `build(n)` describes the answer with its first n items. Items are never cut.
+    """
+    for n in range(count, -1, -1):
+        text = json.dumps(build(n), ensure_ascii=False, separators=(",", ":"))
+        if len(text) <= size:
+            return text
+    raise Problem("Even an empty answer is larger than --max-chars. Raise it, or ask for less.")
+
+
+def reference(row: dict) -> dict:
+    return {"passage_id": row["id"], "source_id": row["source"], "path": row["path"],
+            "page": row["page"], "cite": cite(row)}
 
 
 def cmd_search(a):
-    hits = search(open_vault(a.vault), a.query, max(1, min(a.limit, 30)))
+    size = budget(a)
+    limit = max(1, min(a.limit, MAX_RESULTS))
+    hits, total = find(open_vault(a.vault), a.query, limit)
+    if a.json:
+        def build(n):
+            reasons = (["limit"] if total > len(hits) else []) + (
+                ["max_chars"] if n < len(hits) else [])
+            return {"schema": "andrea.search/1", "query": a.query, "limit": limit,
+                    "max_chars": size, "matched": total, "returned": n, "omitted": total - n,
+                    "truncated": n < total, "truncated_by": reasons,
+                    "results": [{**reference(h), "text_chars": len(h["text"]),
+                                 "snippet": h["snippet"]} for h in hits[:n]]}
+        print(fit(build, len(hits), size))
+        return
     if not hits:
         print("Nothing found. Try synonyms, or the language used in the materials.")
     for h in hits:
         print(f"{h['id']}\n  {h['snippet']}\n  cite: {cite(h)}")
+    if a.limit > MAX_RESULTS and total > limit:
+        print(f"NOTE  Showing {limit} of {total} matches, the most allowed at once.")
 
 
 def cmd_read(a):
+    size = budget(a)
     rows = load_passages(open_vault(a.vault))
-    for pid in a.ids[:20]:
+    ids = list(dict.fromkeys(a.ids))
+    if a.json:
+        known = [i for i in ids if i in rows]
+        missing = [i for i in ids if i not in rows]
+        picked = known[:MAX_READ]
+
+        def build(n):
+            reasons = (["limit"] if len(known) > len(picked) else []) + (
+                ["max_chars"] if n < len(picked) else [])
+            return {"schema": "andrea.read/1", "max_chars": size, "returned": n,
+                    "truncated": n < len(known), "truncated_by": reasons,
+                    "omitted": known[n:], "missing": missing,
+                    "passages": [{**reference(rows[i]), "text": rows[i]["text"]}
+                                 for i in picked[:n]]}
+        print(fit(build, len(picked), size))
+        return 1 if missing else 0
+    for pid in ids[:MAX_READ]:
         if pid not in rows:
             raise Problem(f"Passage not found: {pid}")
         print(f"--- {pid}\n{rows[pid]['text']}\ncite: {cite(rows[pid])}\n")
+    if len(ids) > MAX_READ:
+        print(f"NOTE  Showed the first {MAX_READ}. Not shown: {' '.join(ids[MAX_READ:])}")
 
 
 def cmd_sources(a):
@@ -615,7 +682,7 @@ def run_quality(vault: Path):
     rows = load_passages(vault)
     missed = [t for t in tests if not any(
         h["source"] == t["source"] and h["page"] == t["page"]
-        for h in search(vault, t["question"], 5, rows))]
+        for h in find(vault, t["question"], 5, rows)[0])]
     return round(100 * (len(tests) - len(missed)) / len(tests)), missed
 
 
@@ -698,6 +765,10 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument("vault")
         return p
 
+    def json_options(p):
+        p.add_argument("--json", action="store_true", help="answer for agents, limited in size")
+        p.add_argument("--max-chars", type=int, help=f"with --json: size limit, {MAX_CHARS} if not set")
+
     add("status", cmd_status, "show every vault and its next step", vault=False)
     p = add("init", cmd_init, "create a vault")
     for field in ("title", "subject", "audience", "language"):
@@ -710,8 +781,11 @@ def build_parser() -> argparse.ArgumentParser:
     add("sources", cmd_sources, "list prepared materials")
     p = add("search", cmd_search, "find passages")
     p.add_argument("query")
-    p.add_argument("--limit", type=int, default=8)
-    add("read", cmd_read, "show full passages").add_argument("ids", nargs="+")
+    p.add_argument("--limit", type=int, default=8, help=f"at most {MAX_RESULTS}")
+    json_options(p)
+    p = add("read", cmd_read, "show full passages")
+    p.add_argument("ids", nargs="+")
+    json_options(p)
     add("check", cmd_check, "check citations and approved files")
     p = add("approve", cmd_approve, "approve a draft (only when the user says so)")
     p.add_argument("file")
@@ -741,11 +815,13 @@ def main() -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8")
     try:
-        args.fn(args)
+        return args.fn(args) or 0
     except Problem as exc:
-        print(f"PROBLEM: {exc}")
+        if getattr(args, "json", False):
+            print(json.dumps({"schema": "andrea.error/1", "error": str(exc)}, ensure_ascii=False))
+        else:
+            print(f"PROBLEM: {exc}")
         return 1
-    return 0
 
 
 if __name__ == "__main__":

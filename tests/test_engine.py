@@ -153,6 +153,81 @@ class EngineTest(VaultCase):
         self.assertTrue((self.v / "3-Drafts/Lezione.md").exists())
         self.run_bad("restore", "--yes", "nope")
 
+    def many(self, count=40):
+        for i in range(count):
+            (self.v / f"1-Materials/f{i:02d}.md").write_text(
+                f"Le frazioni, esempio {i}: " + "perché " * 60, encoding="utf-8")
+        self.run_ok("ingest")
+
+    def test_json_search_then_read_keeps_citations(self):
+        self.add("book.pdf", make_pdf(["Nothing here to find", "Equivalent fractions have the same value"]))
+        found = json.loads(self.run_ok("search", "fractions", "--json"))
+        self.assertEqual((found["schema"], found["matched"], found["truncated"]),
+                         ("andrea.search/1", 1, False))
+        hit = found["results"][0]
+        self.assertEqual((hit["source_id"], hit["page"]), ("S-0001", 2))
+        got = json.loads(self.run_ok("read", hit["passage_id"], "--json"))["passages"][0]
+        self.assertEqual(got["text"], "Equivalent fractions have the same value")
+        self.assertEqual(got["cite"], hit["cite"])
+        self.assertIn(hit["cite"], self.run_ok("search", "fractions"))
+        self.run_ok("approve", self.draft("A " + got["cite"]))
+        self.run_ok("check")
+
+    def test_json_limits_are_kept_and_reported(self):
+        self.many()
+        full = json.loads(self.run_ok("search", "frazioni", "--json", "--limit", "10", "--max-chars", "50000"))
+        self.assertEqual((full["matched"], full["returned"], full["omitted"], full["truncated_by"]),
+                         (40, 10, 30, ["limit"]))
+        ids = [r["passage_id"] for r in full["results"]]
+        for size in (500, 900, 2000, 4000):
+            out = self.run_ok("search", "frazioni", "--json", "--limit", "10", "--max-chars", str(size))
+            self.assertLessEqual(len(out.rstrip("\n")), size)
+            part = json.loads(out)
+            self.assertEqual(part["results"], full["results"][:part["returned"]])
+            self.assertEqual(part["matched"], part["returned"] + part["omitted"])
+            self.assertTrue(part["truncated"])
+            if part["returned"] < 10:
+                self.assertIn("max_chars", part["truncated_by"])
+            self.assertEqual(out, self.run_ok("search", "frazioni", "--json", "--limit", "10",
+                                              "--max-chars", str(size)))
+        out = self.run_ok("read", *ids, "--json", "--max-chars", "2000")
+        self.assertLessEqual(len(out.rstrip("\n")), 2000)
+        part = json.loads(out)
+        self.assertEqual([p["passage_id"] for p in part["passages"]] + part["omitted"], ids)
+        self.assertTrue(0 < part["returned"] < 10)
+        self.assertEqual(part["passages"][0]["text"].count("perché"), 60)
+
+    def test_read_never_drops_passages_silently(self):
+        self.many(25)
+        ids = [r["passage_id"] for r in json.loads(self.run_ok(
+            "search", "frazioni", "--json", "--limit", "25", "--max-chars", "50000"))["results"]]
+        part = json.loads(self.run_ok("read", *ids, "--json", "--max-chars", "99999"))
+        self.assertEqual((part["returned"], part["omitted"], part["truncated_by"]), (20, ids[20:], ["limit"]))
+        self.assertIn("Not shown: " + " ".join(ids[20:]), self.run_ok("read", *ids))
+
+    def test_missing_ids_and_json_errors(self):
+        self.add()
+        good = re.search(r"%%(.+)%%", self.cite()).group(1)
+        bad = "S-0001-p0001-00000000"
+        out = json.loads(self.run_bad("read", good, bad, "--json"))
+        self.assertEqual((out["returned"], out["missing"], out["truncated"]), (1, [bad], False))
+        self.assertIn("Passage not found", self.run_bad("read", bad))
+        for args in (("search", "a", "--json"), ("search", "frazioni", "--json", "--max-chars", "10"),
+                     ("search", "frazioni " * 200, "--json", "--max-chars", "600")):
+            self.assertEqual(json.loads(self.run_bad(*args))["schema"], "andrea.error/1")
+        self.run_bad("search", "frazioni", "--max-chars", "900")
+        empty = json.loads(self.run_ok("search", "astronomia", "--json"))
+        self.assertEqual((empty["matched"], empty["results"], empty["truncated"]), (0, [], False))
+
+    def test_reading_commands_do_not_change_the_vault(self):
+        self.add()
+        pid = re.search(r"%%(.+)%%", self.cite()).group(1)
+        before = self.snapshot()
+        for args in (("search", "frazioni", "--json"), ("read", pid, "--json"), ("sources",),
+                     ("check",), ("history",), ("quality",)):
+            self.run_ok(*args)
+        self.assertEqual(self.snapshot(), before)
+
     def snapshot(self):
         """Every file in the vault, the whole .git folder included, with its modification time."""
         return {p.relative_to(self.v).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
