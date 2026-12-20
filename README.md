@@ -29,4 +29,4 @@ Obsidian is optional. Open the vault folder in it for a nicer view of notes and 
 andrea reuses good work by others instead of rebuilding it. See [what it uses](wheels/README.md).
 
 ## For developers
-[Design, limits and next steps](docs/DESIGN.md). No license has been chosen yet; pick one before making this public.
+[Design and limits](docs/DESIGN.md) · [Agent contract](docs/AGENT-CONTRACT.md) · [Audit](docs/AUDIT.md) · [Roadmap](docs/ROADMAP.md). No license has been chosen yet; pick one before making this public.

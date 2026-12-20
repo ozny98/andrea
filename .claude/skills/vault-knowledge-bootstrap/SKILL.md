@@ -16,18 +16,20 @@ Run `ingest` (add `--formulas` for mathematics or science with Docling). Unchang
 
 Report every FAILED, SKIPPED and WARNING line in plain words. Never guess what an unreadable page says.
 
+If a file is MISSING, ask whether it was moved by mistake or should no longer be used. If it should go, run `remove "vaults/<name>" <source-id>`, explain the preview, and run it again with `--yes` only after a yes. Then renew or delete the citations that `check` lists. Say that earlier saved versions still contain its text.
+
 ## 3. Check accuracy before building on it
 Compare 3 pages per source with the original, choosing pages with formulas or tables. If they are wrong, try Docling or tell the user which pages not to trust.
 
 ## 4. Build topic notes
-Work from `sources`, `search` and `read`. Don't load whole books.
+Work from `sources`, then search and read as described under "Find evidence" in `docs/AGENT-CONTRACT.md`.
 
 If you can use subagents and there are several sources, give each one source and have it return proposed topics with passage IDs. Subagents don't write files. You merge duplicates and write the notes, so there is one writer.
 
 Write one note per reusable topic in `2-Knowledge/<Topic>.md`:
 - other names, including translations, so that later searches succeed
 - short explanation, prerequisites, common mistakes
-- a citation after each claim, copied exactly from the `cite:` line
+- a citation after each claim, copied exactly from `cite`
 - disagreements between sources, shown rather than merged
 
 Update `2-Knowledge/Map.md` with the topics in teaching order. If a note exists, keep the user's edits and add to it.
