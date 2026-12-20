@@ -1,0 +1,6 @@
+# Each vault is its own private repository
+/vaults/
+__pycache__/
+.env
+.DS_Store
+Thumbs.db

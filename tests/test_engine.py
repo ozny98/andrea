@@ -1,0 +1,230 @@
+import filecmp
+import hashlib
+import json
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+ENGINE = ROOT / "engine/andrea.py"
+
+
+def make_pdf(pages):
+    """A minimal valid PDF, so that no private or licensed file is needed."""
+    n = len(pages)
+    objs = ["<< /Type /Catalog /Pages 2 0 R >>",
+            f"<< /Type /Pages /Count {n} /Kids [{' '.join(f'{4 + 2 * i} 0 R' for i in range(n))}] >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    for i, text in enumerate(pages):
+        stream = f"BT /F1 12 Tf 50 700 Td ({text}) Tj ET"
+        objs.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {5 + 2 * i} 0 R "
+                    "/Resources << /Font << /F1 3 0 R >> >> >>")
+        objs.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+    out, offsets = "%PDF-1.4\n", []
+    for i, obj in enumerate(objs, 1):
+        offsets.append(len(out))
+        out += f"{i} 0 obj\n{obj}\nendobj\n"
+    start = len(out)
+    out += f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n"
+    out += "".join(f"{o:010d} 00000 n \n" for o in offsets)
+    out += f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
+    return out.encode()
+
+
+class VaultCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.v = Path(self.tmp.name) / "Scuola è bella"
+        self.run_ok("init", "--title", "Matematica", "--subject", "Math",
+                    "--audience", "12", "--language", "Italian")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cmd(self, cmd, *args):
+        r = subprocess.run([sys.executable, str(ENGINE), cmd, str(self.v), *args],
+                           capture_output=True, text=True, encoding="utf-8")
+        self.assertNotIn("Traceback", r.stderr)
+        return r.returncode, r.stdout
+
+    def run_ok(self, cmd, *args):
+        code, out = self.run_cmd(cmd, *args)
+        self.assertEqual(code, 0, out)
+        return out
+
+    def run_bad(self, cmd, *args):
+        code, out = self.run_cmd(cmd, *args)
+        self.assertEqual(code, 1, out)
+        return out
+
+    def add(self, name="frazioni.md", text="Le frazioni equivalenti hanno lo stesso valore."):
+        path = self.v / "1-Materials" / name
+        path.write_bytes(text if isinstance(text, bytes) else text.encode())
+        return self.run_ok("ingest")
+
+    def cite(self, query="frazione"):
+        return re.search(r"cite: (.+)", self.run_ok("search", query)).group(1)
+
+    def draft(self, text, name="Lezione.md"):
+        (self.v / "3-Drafts" / name).write_text(text, encoding="utf-8")
+        return f"3-Drafts/{name}"
+
+
+class EngineTest(VaultCase):
+    def test_init_is_safe(self):
+        (self.v / "START-HERE.md").write_text("mine")
+        self.run_ok("init", "--title", "x", "--subject", "x", "--audience", "x", "--language", "x")
+        self.assertEqual((self.v / "START-HERE.md").read_text(), "mine")
+        other = self.v.parent / "full"
+        other.mkdir()
+        (other / "a.txt").write_text("a")
+        self.v = other
+        self.run_bad("init", "--title", "x", "--subject", "x", "--audience", "x", "--language", "x")
+        self.assertEqual([p.name for p in other.iterdir()], ["a.txt"])
+
+    def test_pdf_pages_and_unreadable_page(self):
+        out = self.add("book.pdf", make_pdf(["Equivalent fractions have the same value", "",
+                                             "Probability of independent events is a product"]))
+        self.assertIn("little or no text on pages: 2", out)
+        self.assertIn("book.pdf#page=3|book, p. 3", self.cite("probability"))
+
+    def test_unchanged_renamed_duplicate_and_broken(self):
+        self.add()
+        self.assertIn("1 unchanged", self.run_ok("ingest"))
+        m = self.v / "1-Materials"
+        (m / "frazioni.md").rename(m / "nuovo.md")
+        self.assertIn("1 unchanged", self.run_ok("ingest"))
+        self.assertIn("nuovo.md", self.cite())
+        (m / "copy.md").write_bytes((m / "nuovo.md").read_bytes())
+        self.assertIn("same content", self.run_ok("ingest"))
+        (m / "bad.pdf").write_bytes(b"not a pdf")
+        (m / "z.md").write_text("Geometria dei triangoli rettangoli")
+        out = self.run_bad("ingest")
+        self.assertIn("FAILED", out)
+        self.assertIn("1 new", out)
+
+    def test_changed_source_breaks_citation_visibly(self):
+        self.add()
+        self.draft("Testo " + self.cite())
+        self.run_ok("check")
+        self.add(text="Le frazioni proprie sono minori di uno.")
+        self.assertIn("no longer exists", self.run_bad("check"))
+
+    def test_forged_page_is_caught(self):
+        self.add("book.pdf", make_pdf(["Equivalent fractions have the same value"]))
+        self.draft(self.cite("fractions").replace("#page=1|", "#page=9|"))
+        self.assertIn("does not match", self.run_bad("check"))
+
+    def test_exact_match_ranks_first(self):
+        self.add("book.pdf", make_pdf([f"Page about exercise{i} and algebra" for i in (7, 77, 777, 770)]))
+        self.assertIn("page=3", self.cite("exercise777"))
+
+    def test_approval(self):
+        self.add()
+        self.assertIn("no citations", self.run_bad("approve", self.draft("niente")))
+        self.run_bad("approve", "START-HERE.md")
+        self.run_bad("approve", "../x.md")
+        self.run_ok("approve", self.draft("A " + self.cite()))
+        self.run_ok("check")
+        self.run_bad("approve", self.draft("B " + self.cite()))
+        self.run_ok("approve", "3-Drafts/Lezione.md", "--replace")
+        (self.v / "4-Approved/Lezione.md").write_text("changed")
+        self.assertIn("changed after approval", self.run_bad("check"))
+        self.assertIn("changed after approval", self.run_bad("milestone", "x"))
+
+    def test_restore_previews_then_goes_back_and_can_be_undone(self):
+        self.add()
+        self.run_ok("milestone", "Buona versione")
+        pref = self.v / "Guide/Preferences.md"
+        good = pref.read_text()
+        pref.write_text("bad rule")
+        self.draft("later " + self.cite())
+        self.assertIn("Nothing has changed yet", self.run_ok("restore", "milestone-002-buona-versione"))
+        self.assertEqual(pref.read_text(), "bad rule")
+        out = self.run_ok("restore", "milestone-002-buona-versione", "--yes")
+        self.assertEqual(pref.read_text(), good)
+        self.assertFalse((self.v / "3-Drafts/Lezione.md").exists())
+        self.assertTrue((self.v / "1-Materials/frazioni.md").exists())
+        self.run_ok("restore", re.search(r"restore (\w+)\.", out).group(1), "--yes")
+        self.assertEqual(pref.read_text(), "bad rule")
+        self.assertTrue((self.v / "3-Drafts/Lezione.md").exists())
+        self.run_bad("restore", "--yes", "nope")
+
+    def test_milestone_refused_when_quality_falls(self):
+        self.add()
+        pid = re.search(r"%%(.+)%%", self.cite()).group(1)
+        self.run_ok("quality", "--add", "frazioni equivalenti", pid)
+        self.assertIn("100%", self.run_ok("milestone", "good"))
+        self.add(text="Tutto un altro argomento, senza parole utili.")
+        self.assertIn("fell from 100% to 0%", self.run_bad("milestone", "worse"))
+
+    def test_student_export_has_no_answers(self):
+        try:
+            import pypandoc
+        except ImportError:
+            self.skipTest("pypandoc_binary is missing")
+        self.run_bad("export", self.draft("No marker"), "--student")
+        f = self.draft("# Verifica\n\nCalcola $\\frac{1}{2}$\n\n%%teacher-only%%\n\nSOLUZIONE [[a.pdf#page=2|A, p. 2]] %%x%%")
+        self.run_ok("export", f, "--student")
+        self.run_ok("export", f)
+        read = lambda n: pypandoc.convert_file(str(self.v / "5-Exports" / n), "plain").replace("\u00a0", " ")
+        self.assertNotIn("SOLUZIONE", read("Lezione - student.docx"))
+        self.assertIn("SOLUZIONE A, p. 2", read("Lezione.docx"))
+
+    def test_materials_are_not_versioned(self):
+        self.add()
+        tracked = subprocess.run(["git", "ls-files"], cwd=self.v, capture_output=True, text=True).stdout
+        self.assertNotIn("1-Materials", tracked)
+        self.assertIn(".andrea/passages/S-0001.jsonl", tracked)
+
+
+class StatusTest(VaultCase):
+    """Follows one vault from empty to draft and checks the suggested step."""
+
+    def next_step(self):
+        sys.path.insert(0, str(ROOT / "engine"))
+        import andrea
+        return andrea.vault_status(self.v.resolve())[1]
+
+    def test_next_step(self):
+        self.assertIn("Add files", self.next_step())
+        (self.v / "1-Materials/a.md").write_text("Le frazioni equivalenti hanno lo stesso valore.")
+        self.assertIn("Prepare the new", self.next_step())
+        self.run_ok("ingest")
+        self.assertIn("topic notes", self.next_step())
+        (self.v / "2-Knowledge/Frazioni.md").write_text("Frazioni " + self.cite())
+        self.assertIn("Ask for a lesson", self.next_step())
+        self.draft("Lezione " + self.cite())
+        self.assertIn("Review Lezione.md", self.next_step())
+        self.draft("%%S-0001-p0001-00000000%%")
+        self.assertIn("Fix the problems", self.next_step())
+
+
+class RepoTest(unittest.TestCase):
+    def test_reused_files_are_unchanged_and_licensed(self):
+        wheels = ROOT / "wheels"
+        sums = json.loads((wheels / "checksums.json").read_text())
+        self.assertEqual(sorted(sums), sorted(p.relative_to(wheels).as_posix() for p in wheels.glob("*/*")))
+        for name, sha in sums.items():
+            self.assertEqual(hashlib.sha256((wheels / name).read_bytes()).hexdigest(), sha, name)
+        for folder in (p for p in wheels.iterdir() if p.is_dir()):
+            self.assertTrue((folder / "LICENSE").exists())
+        skill = (ROOT / ".claude/skills/content-build/SKILL.md").read_text("utf-8")
+        for name in re.findall(r"`((?:teaching|tutor)-skills/[\w-]+\.md)`", skill):
+            self.assertTrue((wheels / name).exists(), name)
+
+    def test_skills_match_and_are_valid(self):
+        a, b = ROOT / ".claude/skills", ROOT / ".agents/skills"
+        names = sorted(p.name for p in a.iterdir())
+        self.assertEqual(names, sorted(p.name for p in b.iterdir()))
+        for n in names:
+            self.assertTrue(filecmp.cmp(a / n / "SKILL.md", b / n / "SKILL.md", shallow=False))
+            self.assertIn(f"name: {n}\n", (a / n / "SKILL.md").read_text("utf-8"))
+        json.loads((ROOT / ".claude/settings.json").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()
