@@ -11,7 +11,7 @@ Nothing here is built yet. Each item waits for evidence that users need it.
 | Milestone | What | Start when |
 | --- | --- | --- |
 | M1 Knowledge | Stable concept IDs, typed links such as "needs first", and tracking from source to concept to lesson, to list lessons affected by a changed source | Teachers update sources and reuse topics across lessons |
-| M1 Vault size | Removing a source completely, and a plan for large vaults and long Git history | Before recommending andrea for confidential or very large collections |
+| M1 Vault size | Erasing a removed source from earlier versions too, and a plan for large vaults and long Git history | Before recommending andrea for confidential or very large collections |
 | M2 Index | Saved search index, updated when files change | Search takes over about 1 second on a real vault; see [AUDIT.md](AUDIT.md) |
 | M3 Context | One command that gathers topics, prerequisites and evidence for a request within a size limit | M1 is in use. It can't list prerequisites reliably without it |
 | M4 Obsidian | Note properties and Bases views for reviewing and approving | Users actually work in Obsidian |

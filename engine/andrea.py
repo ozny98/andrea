@@ -22,6 +22,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
 SCHEMA = 1
@@ -37,6 +38,10 @@ TEACHER_MARK = "%%teacher-only%%"
 ID_RE = re.compile(r"S-\d{4}-p\d{4}-[0-9a-f]{8}")
 CITE_RE = re.compile(
     r"\[\[([^\]|#]+)(?:#page=(\d+))?\|[^\]]*\]\]\s*%%(S-\d{4}-p\d{4}-[0-9a-f]{8})%%")
+# Wikilinks can't hold these characters, so such files get a standard link instead
+UNLINKABLE = re.compile(r"[#|^\[\]%]")
+CITE_LINK_RE = re.compile(
+    r"\[[^\[\]]*\]\(([^)\s#]+)(?:#page=(\d+))?\)\s*%%(S-\d{4}-p\d{4}-[0-9a-f]{8})%%")
 
 
 class Problem(Exception):
@@ -381,6 +386,7 @@ def cmd_ingest(a):
     if not files:
         raise Problem(f"No files yet. Add some to {base}.")
     save(vault, "Automatic save before preparing materials")
+    renamed: set[str] = set()
     counts = {"new": 0, "updated": 0, "unchanged": 0, "failed": 0}
     for p in skipped_links:
         print(f"SKIPPED  {p.name}: it is a shortcut to another folder")
@@ -397,7 +403,11 @@ def cmd_ingest(a):
                 print(f"SKIPPED  {rel}: same content as {registry[twin]['path']}")
                 continue
             if twin:  # the file was renamed or moved
+                old = registry[twin]["path"]
+                registry[twin]["old_paths"] = sorted({*registry[twin].get("old_paths", []), old} - {rel})
                 registry[twin]["path"] = rel
+                renamed.add(twin)
+                print(f"RENAMED  {old} is now {rel}")
                 write_json(vault / ".andrea/sources.json", registry)
                 sid = twin
         if sid and registry[sid]["sha256"] == sha and not a.redo:
@@ -412,7 +422,8 @@ def cmd_ingest(a):
             continue
         counts["updated" if sid else "new"] += 1
         if sid is None:
-            sid = f"S-{max([int(k[2:]) for k in registry], default=0) + 1:04d}"
+            used = [*registry, *read_json(vault / ".andrea/removed.json", [])]
+            sid = f"S-{max([int(k[2:]) for k in used], default=0) + 1:04d}"
         rows, seen, empty = [], set(), []
         for page, text in sorted(pages.items()):
             if len(re.sub(r"\W", "", text)) < 20:
@@ -424,7 +435,7 @@ def cmd_ingest(a):
                     rows.append({"id": pid, "page": page, "text": part})
         write_text(vault / f".andrea/passages/{sid}.jsonl",
                    "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
-        registry[sid] = {"path": rel, "sha256": sha, "method": method, "pages": len(pages),
+        registry[sid] = {**registry.get(sid, {}), "path": rel, "sha256": sha, "method": method, "pages": len(pages),
                          "passages": len(rows), "pages_without_text": empty}
         write_json(vault / ".andrea/sources.json", registry)
         print(f"READY    {sid}  {len(pages)} pages, {len(rows)} passages ({method})")
@@ -434,7 +445,10 @@ def cmd_ingest(a):
             print("WARNING  read in basic mode: check formulas and tables against the original")
     for sid, info in registry.items():
         if not (vault / info["path"]).exists():
-            print(f"MISSING  {sid} {info['path']}: original file is gone; extracted text was kept")
+            print(f"MISSING  {sid} {info['path']}: original file is gone; extracted text was kept. "
+                  "To stop using it, see `remove`")
+    for name in relink(vault, renamed):
+        print(f"UPDATED  {name}: links now use the new file name")
     save(vault, f"Prepared materials: {counts['new']} new, {counts['updated']} updated")
     print(", ".join(f"{v} {k}" for k, v in counts.items()))
     if counts["failed"]:
@@ -452,15 +466,82 @@ def load_passages(vault: Path) -> dict[str, dict]:
             for line in file.read_text("utf-8").split("\n"):
                 if line:
                     row = json.loads(line)
-                    out[row["id"]] = {**row, "source": sid, "path": info["path"]}
+                    out[row["id"]] = {**row, "source": sid, "path": info["path"],
+                                      "old_paths": info.get("old_paths", [])}
     return out
 
 
 def cite(row: dict) -> str:
     anchor = f"#page={row['page']}" if row["path"].lower().endswith(".pdf") else ""
-    name = re.sub(r"[\[\]|]", " ", Path(row["path"]).stem)
+    name = " ".join(re.sub(r"[\[\]|%]", " ", Path(row["path"]).stem).split())
     label = f"{name}, p. {row['page']}" if anchor else name
+    if UNLINKABLE.search(row["path"]):
+        return f"[{label}]({quote(row['path'])}{anchor}) %%{row['id']}%%"
     return f"[[{row['path']}{anchor}|{label}]] %%{row['id']}%%"
+
+
+def citations(text: str) -> list[tuple[str, str, str]]:
+    """Every complete citation as (path, page, passage ID)."""
+    return CITE_RE.findall(text) + [
+        (unquote(path), page, pid) for path, page, pid in CITE_LINK_RE.findall(text)]
+
+
+def relink(vault: Path, sources: set[str]) -> list[str]:
+    """Point citations in notes and drafts to renamed files. Approved work is left as it is."""
+    if not sources:
+        return []
+    rows, done = load_passages(vault), []
+
+    def renew(match):
+        path, page, pid = citations(match.group(0))[0]
+        row = rows.get(pid)
+        right = row and row["source"] in sources and path in row["old_paths"] and (
+            not page or int(page) == row["page"])
+        return cite(row) if right else match.group(0)
+
+    for folder in (KNOWLEDGE, DRAFTS):
+        for note in sorted((vault / folder).rglob("*.md")):
+            old = note.read_bytes().decode("utf-8")
+            new = CITE_LINK_RE.sub(renew, CITE_RE.sub(renew, old))
+            if new != old:
+                write_text(note, new)
+                done.append(note.relative_to(vault).as_posix())
+    return done
+
+
+def cmd_remove(a):
+    vault = open_vault(a.vault)
+    registry = read_json(vault / ".andrea/sources.json", {})
+    if a.source not in registry:
+        raise Problem(f"Source not found: {a.source}. Run `sources` to see them.")
+    path = registry[a.source]["path"]
+    if (vault / path).exists():
+        raise Problem(f"{path} is still in the vault. Ask the user to move or delete it first; "
+                      "otherwise it would be prepared again.")
+    users = [n.relative_to(vault).as_posix() for f in (KNOWLEDGE, DRAFTS, APPROVED)
+             for n in sorted((vault / f).rglob("*.md"))
+             if f"%%{a.source}-" in n.read_text("utf-8")]
+    if users:
+        print("These documents cite it and will need new sources:\n- " + "\n- ".join(users))
+    if not a.yes:
+        print(f"This would remove {path} from search. Nothing has changed yet. "
+              "Run again with --yes after the user agrees.")
+        return
+    save(vault, f"Automatic save before removing {path}")
+    del registry[a.source]
+    write_json(vault / ".andrea/sources.json", registry)
+    (vault / f".andrea/passages/{a.source}.jsonl").unlink(missing_ok=True)
+    # Never give this ID to another source, or old citations could seem to match it
+    removed = read_json(vault / ".andrea/removed.json", [])
+    write_json(vault / ".andrea/removed.json", [*removed, a.source])
+    tests = read_json(vault / ".andrea/quality.json", [])
+    kept = [t for t in tests if t["source"] != a.source]
+    if len(kept) != len(tests):
+        write_json(vault / ".andrea/quality.json", kept)
+        write_json(vault / ".andrea/last-quality.json", {"score": run_quality(vault)[0]})
+        print(f"Removed {len(tests) - len(kept)} test question(s) about it.")
+    save(vault, f"Removed {path}")
+    print(f"Removed {path} from search. Earlier saved versions still contain its text.")
 
 
 def find(vault: Path, query: str, limit: int, rows=None) -> tuple[list[dict], int]:
@@ -576,12 +657,12 @@ def cmd_sources(a):
 
 def check_text(name: str, text: str, rows: dict) -> tuple[list[str], int]:
     errors = []
-    cited = CITE_RE.findall(text)
+    cited = citations(text)
     for path, page, pid in cited:
         row = rows.get(pid)
         if not row:
             errors.append(f"{name}: cites a passage that no longer exists ({pid})")
-        elif row["path"] != path or (page and int(page) != row["page"]):
+        elif path not in (row["path"], *row["old_paths"]) or (page and int(page) != row["page"]):
             errors.append(f"{name}: link does not match its passage ({pid})")
     loose = set(ID_RE.findall(text)) - {c[2] for c in cited}
     errors += [f"{name}: incomplete citation ({pid})" for pid in sorted(loose)]
@@ -596,6 +677,8 @@ def check_vault(vault: Path) -> tuple[list[str], list[str]]:
             name = path.relative_to(vault).as_posix()
             found, count = check_text(name, path.read_text("utf-8"), rows)
             errors += found
+            if any(p != rows[i]["path"] for p, _, i in citations(path.read_text("utf-8")) if i in rows):
+                warnings.append(f"{name}: some links use a file's old name")
             if not count and path.name != "Map.md":
                 warnings.append(f"{name}: has no citations")
     approved = read_json(vault / ".andrea/approved.json", {})
@@ -663,6 +746,7 @@ def cmd_export(a):
             raise Problem(f"No {TEACHER_MARK} line, so answers cannot be separated safely.")
         text = text.split(TEACHER_MARK, 1)[0]
     text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)
+    text = CITE_LINK_RE.sub(lambda m: m.group(0)[1:].split("](", 1)[0], text)
     text = re.sub(r"%%.*?%%", "", text, flags=re.S)
     text = re.sub(r"!?\[\[[^\]|]+\|([^\]]+)\]\]", r"\1", text)
     text = re.sub(r"!?\[\[([^\]]+)\]\]", r"\1", text)
@@ -779,6 +863,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--no-ocr", action="store_true")
     p.add_argument("--redo", action="store_true", help="read unchanged files again")
     add("sources", cmd_sources, "list prepared materials")
+    p = add("remove", cmd_remove, "stop using a deleted source")
+    p.add_argument("source")
+    p.add_argument("--yes", action="store_true")
     p = add("search", cmd_search, "find passages")
     p.add_argument("query")
     p.add_argument("--limit", type=int, default=8, help=f"at most {MAX_RESULTS}")

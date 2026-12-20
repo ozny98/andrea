@@ -16,6 +16,8 @@ Run `ingest` (add `--formulas` for mathematics or science with Docling). Unchang
 
 Report every FAILED, SKIPPED and WARNING line in plain words. Never guess what an unreadable page says.
 
+If a file is MISSING, ask whether it was moved by mistake or should no longer be used. If it should go, run `remove "vaults/<name>" <source-id>`, explain the preview, and run it again with `--yes` only after a yes. Then renew or delete the citations that `check` lists. Say that earlier saved versions still contain its text.
+
 ## 3. Check accuracy before building on it
 Compare 3 pages per source with the original, choosing pages with formulas or tables. If they are wrong, try Docling or tell the user which pages not to trust.
 

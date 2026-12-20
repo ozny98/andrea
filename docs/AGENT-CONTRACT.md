@@ -17,14 +17,14 @@ If it isn't clear, run `status` and follow its `NEXT` line. Open another skill o
 ## What each command may change
 | Effect | Commands |
 | --- | --- |
-| Reads only | `status`, `sources`, `search`, `read`, `check`, `history`, `quality`, `restore` without `--yes` |
+| Reads only | `status`, `sources`, `search`, `read`, `check`, `history`, `quality`, `restore` and `remove` without `--yes` |
 | Adds and saves a version | `init`, `ingest`, `save`, `milestone` |
 | Adds without saving a version | `quality --add`, `export` (replaces an earlier Word file with the same name) |
-| Needs the user's clear yes for that item | `approve`, `approve --replace`, `approve --no-sources`, `restore --yes`, `milestone --force` |
+| Needs the user's clear yes for that item | `approve`, `approve --replace`, `approve --no-sources`, `restore --yes`, `remove --yes`, `milestone --force` |
 
 Write by hand only in `2-Knowledge`, `3-Drafts` and `Guide`. Never write in `1-Materials`, `4-Approved` or `.andrea`.
 
-Enforced: approval is refused if citations are broken; replacing approved work needs `--replace`; `check` reports approved files changed by hand. The engine can't tell who typed a command, so the yes itself is not enforced. Claude Code also asks before `approve` and `restore`; Codex uses its own settings.
+Enforced: approval is refused if citations are broken; replacing approved work needs `--replace`; `check` reports approved files changed by hand. The engine can't tell who typed a command, so the yes itself is not enforced. Claude Code also asks before `approve`, `restore` and `remove`; Codex uses its own settings.
 
 ## Find evidence
 1. Start from `2-Knowledge/Map.md` and the topic notes that match. They list other names to search for.

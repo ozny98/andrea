@@ -12,12 +12,13 @@ Vault setup; reading PDF, text and (with Docling) Word files; page-level citatio
 | 2 | `read` silently ignored every ID after the 20th | `cmd_read`, line 475 | Fixed: the rest are listed |
 | 3 | `search --limit` above 30 was silently reduced | `cmd_search`, line 466 | Fixed: it says so |
 | 4 | Going back could remove a vault folder that became empty, such as `3-Drafts` | `cmd_restore`, line 170 | Fixed |
-| 5 | Citations to a file with `#` in its name, such as `C# intro.md`, are rejected by `check` | `CITE_RE`, line 36 | **Open**. The citation format can't hold this character. Until fixed, rename the file |
-| 6 | Text of a deleted original stays searchable. `ingest` reports it, but there is no command to remove a source | `cmd_ingest`, line 414 | **Open**, see roadmap M1 |
+| 5 | Citations to a file with `#` in its name, such as `C# intro.md`, are rejected by `check` | `CITE_RE`, line 36 | Fixed: these files get a standard link, encoded for special characters |
+| 6 | Text of a deleted original stays searchable. `ingest` reports it, but there is no command to remove a source | `cmd_ingest`, line 414 | Fixed: `remove`. Earlier saved versions still contain the text |
+| 7 | Renaming a file made every existing citation to it fail `check` | `cmd_ingest`, `check_text` | Fixed: links in notes and drafts are updated; approved work is untouched and stays valid |
 
 ## Likely problems, not reproduced
 - A draft and an approved file with the same name export to the same Word file, so the second replaces the first (`cmd_export`, from reading the code).
-- Other characters with a special meaning in links (`[`, `]`, `|`) probably break citations like `#` does.
+- Standard links to files with special characters have not been clicked in Obsidian.
 - Assistants may not follow the skills as written. Nothing measures this yet.
 
 ## Limits of the design
@@ -54,6 +55,4 @@ Token use was not measured. Characters are only a rough stand-in, and no token s
 
 ## Recommendations, in order
 1. Test live with real users and real PDFs, including Docling. This is the largest unknown.
-2. Fix citations for special characters in file names (defect 5).
-3. Add a way to remove a source (defect 6).
-4. Then the knowledge model (M1). Leave the saved index until a real vault is slow.
+2. Then the knowledge model (M1). Leave the saved index until a real vault is slow.
