@@ -68,6 +68,11 @@ def write_json(path: Path, data) -> None:
     write_text(path, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
 
 
+def make_folders(vault: Path) -> None:
+    for folder in (MATERIALS, KNOWLEDGE, DRAFTS, APPROVED, EXPORTS, GUIDE):
+        (vault / folder).mkdir(parents=True, exist_ok=True)
+
+
 def open_vault(path: str) -> Path:
     vault = Path(path).expanduser().resolve()
     if not (vault / ".andrea/vault.json").exists():
@@ -89,11 +94,12 @@ def inside(vault: Path, name: str, folder: str = "") -> Path:
 
 # ---------- versions (Git) ----------
 
-def git(vault: Path, *args: str, check: bool = True) -> str:
+def git(vault: Path, *args: str, check: bool = True, env: dict | None = None) -> str:
     cmd = ["git", "-c", "user.name=andrea", "-c", "user.email=andrea@localhost",
            "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
            "-c", "core.autocrlf=false", "-c", "core.quotepath=false", *args]
-    res = subprocess.run(cmd, cwd=vault, capture_output=True, text=True, encoding="utf-8")
+    res = subprocess.run(cmd, cwd=vault, capture_output=True, text=True, encoding="utf-8",
+                         env={**os.environ, **env} if env else None)
     if check and res.returncode:
         raise Problem(f"Git could not finish: {res.stderr.strip() or res.stdout.strip()}")
     return res.stdout.strip()
@@ -148,6 +154,20 @@ def cmd_history(a):
               "--format=%h  %ad  %s"))
 
 
+def preview_restore(vault: Path, commit: str) -> str:
+    """List what a restore would change, unsaved edits included, without touching the vault.
+
+    The wanted version is loaded into a temporary index and compared with the files on
+    disk, so the vault's own index, history and files are only read.
+    """
+    with tempfile.TemporaryDirectory(prefix="andrea-preview-") as tmp:
+        env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
+        git(vault, "read-tree", commit, env=env)
+        changed = git(vault, "diff", "-R", "--no-renames", "--name-status", env=env)
+        extra = git(vault, "ls-files", "--others", "--exclude-standard", env=env)
+    return "\n".join(changed.splitlines() + [f"D\t{name}" for name in extra.splitlines()])
+
+
 def cmd_restore(a):
     vault = open_vault(a.vault)
     if not re.fullmatch(r"[A-Za-z0-9][\w.-]*", a.version):
@@ -157,9 +177,7 @@ def cmd_restore(a):
         raise Problem(f"Version not found: {a.version}. Run `history` to see them.")
     if not git(vault, "ls-tree", "--name-only", commit, ".andrea/vault.json"):
         raise Problem("That version does not contain a complete vault.")
-    save(vault, f"Automatic save before going back to {a.version}")
-    undo = git(vault, "rev-parse", "--short", "HEAD")
-    changes = git(vault, "diff", "--name-status", "HEAD", commit)
+    changes = preview_restore(vault, commit)
     if not changes:
         print("The vault already matches that version.")
         return
@@ -167,8 +185,12 @@ def cmd_restore(a):
         print(f"Going back to {a.version} would change:\n{changes}\n\n"
               "Nothing has changed yet. Run again with --yes after the user agrees.")
         return
+    save(vault, f"Automatic save before going back to {a.version}")
+    undo = git(vault, "rev-parse", "--short", "HEAD")
     git(vault, "read-tree", "-u", "--reset", commit)
-    git(vault, "commit", "-m", f"Went back to {a.version}")
+    if git(vault, "status", "--porcelain"):  # unsaved edits alone may have been the difference
+        git(vault, "commit", "-m", f"Went back to {a.version}")
+    make_folders(vault)  # Git removes folders that become empty
     print(f"Went back to {a.version}. To undo this, restore {undo}.")
 
 
@@ -250,8 +272,7 @@ def cmd_init(a):
         raise Problem(f"{vault} already contains files. Choose a new, empty folder.")
     if not shutil.which("git"):
         raise Problem("Git is missing. It is needed to undo mistakes. Install it, then try again.")
-    for folder in (MATERIALS, KNOWLEDGE, DRAFTS, APPROVED, EXPORTS, GUIDE):
-        (vault / folder).mkdir(parents=True, exist_ok=True)
+    make_folders(vault)
     fields = dict(title=a.title, subject=a.subject, audience=a.audience, language=a.language)
     write_text(vault / "START-HERE.md", START.format(**fields))
     write_text(vault / GUIDE / "What-to-add.md", WHAT)

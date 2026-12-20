@@ -153,6 +153,43 @@ class EngineTest(VaultCase):
         self.assertTrue((self.v / "3-Drafts/Lezione.md").exists())
         self.run_bad("restore", "--yes", "nope")
 
+    def snapshot(self):
+        """Every file in the vault, the whole .git folder included, with its modification time."""
+        return {p.relative_to(self.v).as_posix(): (p.read_bytes(), p.stat().st_mtime_ns)
+                for p in self.v.rglob("*") if p.is_file()}
+
+    def test_preview_is_read_only(self):
+        self.add()
+        self.run_ok("milestone", "good")
+        self.draft("committed later")
+        self.run_ok("save", "draft")
+        (self.v / "Guide/Preferences.md").write_text("unsaved edit")
+        (self.v / "3-Drafts/new.md").write_text("unsaved new file")
+        (self.v / "Guide/What-to-add.md").unlink()
+        subprocess.run(["git", "add", "Guide/Preferences.md"], cwd=self.v, check=True)
+        before = self.snapshot()
+        out = self.run_ok("restore", "milestone-002-good")
+        self.assertEqual(self.snapshot(), before)
+        for line in ("M\tGuide/Preferences.md", "D\t3-Drafts/new.md", "D\t3-Drafts/Lezione.md",
+                     "A\tGuide/What-to-add.md"):
+            self.assertIn(line, out)
+
+    def test_restore_of_unsaved_edits_only_can_be_undone(self):
+        self.add()
+        self.run_ok("milestone", "good")
+        pref = self.v / "Guide/Preferences.md"
+        good = pref.read_text()
+        pref.write_text("unsaved")
+        out = self.run_ok("restore", "milestone-002-good", "--yes")
+        self.assertEqual(pref.read_text(), good)
+        self.run_ok("restore", re.search(r"restore (\w+)\.", out).group(1), "--yes")
+        self.assertEqual(pref.read_text(), "unsaved")
+
+    def test_restore_keeps_empty_folders(self):
+        self.draft("only draft")
+        self.run_ok("restore", "milestone-001-new-vault", "--yes")
+        self.assertTrue((self.v / "3-Drafts").is_dir())
+
     def test_milestone_refused_when_quality_falls(self):
         self.add()
         pid = re.search(r"%%(.+)%%", self.cite()).group(1)
