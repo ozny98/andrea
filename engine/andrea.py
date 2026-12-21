@@ -157,9 +157,11 @@ def cmd_restore(a):
         raise Problem(f"Version not found: {a.version}. Run `history` to see them.")
     if not git(vault, "ls-tree", "--name-only", commit, ".andrea/vault.json"):
         raise Problem("That version does not contain a complete vault.")
-    save(vault, f"Automatic save before going back to {a.version}")
-    undo = git(vault, "rev-parse", "--short", "HEAD")
-    changes = git(vault, "diff", "--name-status", "HEAD", commit)
+    # Disable optional index refreshes and compare the target with the working tree.
+    changes = git(vault, "--no-optional-locks", "diff", "--name-status", commit)
+    untracked = git(vault, "--no-optional-locks", "ls-files", "--others", "--exclude-standard")
+    if untracked:
+        changes += ("\n" if changes else "") + "\n".join(f"A\t{name}" for name in untracked.splitlines())
     if not changes:
         print("The vault already matches that version.")
         return
@@ -167,6 +169,8 @@ def cmd_restore(a):
         print(f"Going back to {a.version} would change:\n{changes}\n\n"
               "Nothing has changed yet. Run again with --yes after the user agrees.")
         return
+    save(vault, f"Automatic save before going back to {a.version}")
+    undo = git(vault, "rev-parse", "--short", "HEAD")
     git(vault, "read-tree", "-u", "--reset", commit)
     git(vault, "commit", "-m", f"Went back to {a.version}")
     print(f"Went back to {a.version}. To undo this, restore {undo}.")
@@ -463,7 +467,11 @@ def search(vault: Path, query: str, limit: int, rows=None) -> list[dict]:
 
 
 def cmd_search(a):
-    hits = search(open_vault(a.vault), a.query, max(1, min(a.limit, 30)))
+    limit = max(1, min(a.limit, 30))
+    hits = search(open_vault(a.vault), a.query, limit + (1 if a.json else 0))
+    if a.json:
+        emit_passages(hits[:limit], "snippet", a.max_bytes, len(hits) > limit)
+        return
     if not hits:
         print("Nothing found. Try synonyms, or the language used in the materials.")
     for h in hits:
@@ -472,10 +480,37 @@ def cmd_search(a):
 
 def cmd_read(a):
     rows = load_passages(open_vault(a.vault))
+    if a.json:
+        missing = [pid for pid in a.ids if pid not in rows]
+        if missing:
+            raise Problem(f"Passage not found: {missing[0]}")
+        limit = max(1, min(a.limit, 20))
+        emit_passages([rows[pid] for pid in a.ids[:limit]], "text", a.max_bytes,
+                      len(a.ids) > limit)
+        return
     for pid in a.ids[:20]:
         if pid not in rows:
             raise Problem(f"Passage not found: {pid}")
         print(f"--- {pid}\n{rows[pid]['text']}\ncite: {cite(rows[pid])}\n")
+
+
+def emit_passages(rows, content, max_bytes, truncated):
+    """Emit complete records within a UTF-8 byte budget, including the newline."""
+    def encode(items, cut):
+        return json.dumps({"passages": items, "truncated": cut}, ensure_ascii=False,
+                          separators=(",", ":")) + "\n"
+
+    if max_bytes is not None and len(encode([], False).encode("utf-8")) > max_bytes:
+        raise Problem("Output budget is too small for the JSON envelope.")
+    items = []
+    for row in rows:
+        item = {key: row[key] for key in ("id", "source", "path", "page", content)}
+        item["citation"] = cite(row)
+        if max_bytes is not None and len(encode(items + [item], False).encode("utf-8")) > max_bytes:
+            truncated = True
+            break
+        items.append(item)
+    print(encode(items, truncated), end="")
 
 
 def cmd_sources(a):
@@ -690,7 +725,13 @@ def build_parser() -> argparse.ArgumentParser:
     p = add("search", cmd_search, "find passages")
     p.add_argument("query")
     p.add_argument("--limit", type=int, default=8)
-    add("read", cmd_read, "show full passages").add_argument("ids", nargs="+")
+    p.add_argument("--json", action="store_true", help="machine-readable passages")
+    p.add_argument("--max-bytes", type=int, help="maximum UTF-8 JSON output bytes")
+    p = add("read", cmd_read, "show full passages")
+    p.add_argument("ids", nargs="+")
+    p.add_argument("--json", action="store_true", help="machine-readable passages")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--max-bytes", type=int, help="maximum UTF-8 JSON output bytes")
     add("check", cmd_check, "check citations and approved files")
     p = add("approve", cmd_approve, "approve a draft (only when the user says so)")
     p.add_argument("file")
