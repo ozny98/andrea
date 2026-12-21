@@ -2,6 +2,8 @@
 name: project-init
 description: Step 1. Create a new teaching vault with folders, guidelines and version history. Use when the user wants to start, set up or initialize a vault, or opens this project for the first time.
 ---
+
+Follow `docs/AGENT-CONTRACT.md` for shared agent rules.
 # Set up a vault
 
 Speak the user's language, in plain words. They may have no IT experience: run commands yourself, and don't mention Git, Python or IDs unless asked.

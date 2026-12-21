@@ -129,7 +129,9 @@ class EngineTest(VaultCase):
         self.run_bad("approve", "../x.md")
         self.run_ok("approve", self.draft("A " + self.cite()))
         self.run_ok("check")
+        approved_before = (self.v / "4-Approved/Lezione.md").read_bytes()
         self.run_bad("approve", self.draft("B " + self.cite()))
+        self.assertEqual((self.v / "4-Approved/Lezione.md").read_bytes(), approved_before)
         self.run_ok("approve", "3-Drafts/Lezione.md", "--replace")
         (self.v / "4-Approved/Lezione.md").write_text("changed")
         self.assertIn("changed after approval", self.run_bad("check"))
@@ -152,6 +154,43 @@ class EngineTest(VaultCase):
         self.assertEqual(pref.read_text(), "bad rule")
         self.assertTrue((self.v / "3-Drafts/Lezione.md").exists())
         self.run_bad("restore", "--yes", "nope")
+
+    def test_preview_preserves_git_and_files(self):
+        self.add()
+        self.run_ok("milestone", "before")
+        (self.v / "Guide/Preferences.md").write_text("staged")
+        subprocess.run(["git", "add", "Guide/Preferences.md"], cwd=self.v, check=True)
+        (self.v / "Guide/Preferences.md").write_text("unstaged")
+        (self.v / "3-Drafts/new.md").write_text("untracked")
+        def snapshot():
+            return {p.relative_to(self.v).as_posix(): p.read_bytes()
+                    for p in self.v.rglob("*") if p.is_file()}
+        before = snapshot()
+        out = self.run_ok("restore", "milestone-002-before")
+        self.assertIn("Guide/Preferences.md", out)
+        self.assertIn("3-Drafts/new.md", out)
+        self.assertEqual(before, snapshot())
+
+    def test_json_retrieval_and_budget(self):
+        self.add("book.pdf", make_pdf(["Equivalent fractions have the same value",
+                                       "Fractions describe portions of a whole"]))
+        result = json.loads(self.run_ok("search", "fractions", "--json", "--limit", "1"))
+        self.assertTrue(result["truncated"])
+        hit = result["passages"][0]
+        self.assertEqual(hit["citation"], self.cite("fractions"))
+        self.assertIn("#page=", hit["citation"])
+        self.assertNotIn("text", hit)
+        read = json.loads(self.run_ok("read", hit["id"], "--json"))
+        self.assertEqual(read["passages"][0]["citation"], hit["citation"])
+        self.assertIn("fractions", read["passages"][0]["text"].lower())
+        bounded = self.run_ok("search", "fractions", "--json", "--max-bytes", "100")
+        self.assertLessEqual(len(bounded.encode("utf-8")), 100)
+        self.assertTrue(json.loads(bounded)["truncated"])
+        bounded = self.run_ok("read", hit["id"], "--json", "--max-bytes", "100")
+        self.assertLessEqual(len(bounded.encode("utf-8")), 100)
+        self.assertTrue(json.loads(bounded)["truncated"])
+        self.assertIn("too small", self.run_bad("read", hit["id"], "--json", "--max-bytes", "1"))
+        self.assertIn("Passage not found", self.run_bad("read", hit["id"], "missing", "--json"))
 
     def test_milestone_refused_when_quality_falls(self):
         self.add()
