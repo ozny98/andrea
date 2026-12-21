@@ -2,6 +2,8 @@
 name: vault-versions
 description: Save milestones, show history, undo mistakes or go back to an earlier vault version. Use when the user says undo, go back, something broke, it was better before, or save this version.
 ---
+
+Follow `docs/AGENT-CONTRACT.md` for shared agent rules.
 # Versions and milestones
 
 Commands: `uv run engine/andrea.py <command> "vaults/<name>"`. Say "saved version" and "milestone", not commit or tag.

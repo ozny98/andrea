@@ -2,6 +2,8 @@
 
 andrea helps people without IT experience turn their own materials into lessons and exams.
 
+See [agent operating contract](docs/AGENT-CONTRACT.md) for retrieval, approval and session rules.
+
 ## With a user
 - Speak their language, in plain words. Run the commands yourself.
 - At the start, or when the user is unsure, run `uv run engine/andrea.py status` and tell them the one next step. If `uv` is missing, use `project-init`.
