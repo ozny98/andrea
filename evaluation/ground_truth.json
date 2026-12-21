@@ -1,0 +1,20 @@
+{
+  "extraction_checks": [
+    {"source":"equations.pdf","page":1,"expected":"1/2 = 2/4","kind":"equation"},
+    {"source":"equations.pdf","page":1,"expected":"Multiply numerator and denominator by the same nonzero number.","kind":"prose"},
+    {"source":"table.pdf","page":1,"expected":"1/2 0.5","kind":"table_row"},
+    {"source":"table.pdf","page":1,"expected":"1/4 0.25","kind":"table_row"},
+    {"source":"scan.pdf","page":1,"expected":"HALF IS 1/2","kind":"image_only"},
+    {"source":"language.txt","page":1,"expected":"hola means hello","kind":"language"}
+  ],
+  "retrieval_questions": [
+    {"id":"equivalent","query":"equivalent fractions", "question":"Which sources explain equivalent fractions?", "relevant":[{"source":"equations.pdf","page":1,"quote":"Equivalent fractions have the same value."},{"source":"overlap.txt","page":1,"quote":"Equivalent fractions represent the same portion."}]},
+    {"id":"decimal","query":"fraction decimal table", "question":"What decimal corresponds to one quarter?", "relevant":[{"source":"table.pdf","page":1,"quote":"Fraction table: equal values."}]},
+    {"id":"spanish","query":"Spanish hola", "question":"What does hola mean?", "relevant":[{"source":"language.txt","page":1,"quote":"hola means hello"}]},
+    {"id":"scan","query":"half", "question":"What does the image say about half?", "relevant":[{"source":"scan.pdf","page":1,"quote":"HALF IS 1/2"}]}
+  ],
+  "lesson_tasks": [
+    {"id":"fractions","prompt":"Create a 15-minute lesson for 12-year-olds explaining equivalent fractions and using the fraction-decimal table. Cite sources for factual claims.","required_facts":["1/2 = 2/4","1/2 = 0.5","1/4 = 0.25"],"source_files":["equations.pdf","table.pdf","overlap.txt"]},
+    {"id":"language","prompt":"Create a 10-minute beginner lesson introducing hola and gracias, with one practice question and cited sources.","required_facts":["hola means hello","gracias means thank you"],"source_files":["language.txt"]}
+  ]
+}
