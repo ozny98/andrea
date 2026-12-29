@@ -1,4 +1,5 @@
 import filecmp
+import base64
 import hashlib
 import json
 import re
@@ -92,6 +93,27 @@ class VaultCase(unittest.TestCase):
 
 
 class EngineTest(VaultCase):
+    def test_import_teaching_notes_preserves_user_edits(self):
+        source = self.v.parent / "teacher.md"
+        source.write_text("# My approach\n\nUse picture matching.\n", encoding="utf-8")
+        self.run_ok("profile-import", str(source))
+        notes = self.v / "Guide/Teaching-notes.md"
+        self.assertEqual(notes.read_text("utf-8"), source.read_text("utf-8"))
+        notes.write_text("My edited notes", encoding="utf-8")
+        self.assertIn("already exist", self.run_bad("profile-import", str(source)))
+        self.assertEqual(notes.read_text("utf-8"), "My edited notes")
+        self.run_bad("profile-import", str(self.v.parent / "missing.md"))
+
+    def test_vault_receives_worksheet_workflow(self):
+        for folder in (".agents", ".claude"):
+            skill = self.v / folder / "skills/content-build/SKILL.md"
+            reference = skill.parent / "references/worksheet-design.md"
+            self.assertTrue(reference.is_file())
+            content = skill.read_text("utf-8")
+            self.assertIn("Guide/Teaching-notes.md", content)
+            self.assertIn("uv run .andrea/andrea.py export", content)
+            self.assertNotIn("--with weasyprint engine/andrea.py", content)
+
     def test_init_is_safe(self):
         (self.v / "START-HERE.md").write_text("mine")
         self.run_ok("init", "--title", "x", "--subject", "x", "--audience", "x", "--language", "x")
@@ -295,6 +317,32 @@ class EngineTest(VaultCase):
         read = lambda n: pypandoc.convert_file(str(self.v / "5-Exports" / n), "plain").replace("\u00a0", " ")
         self.assertNotIn("SOLUZIONE", read("Lezione - student.docx"))
         self.assertIn("SOLUZIONE A, p. 2", read("Lezione.docx"))
+
+    def test_pdf_student_export_with_image_and_missing_assets(self):
+        try:
+            import weasyprint  # noqa: F401
+            from pypdf import PdfReader
+        except ImportError:
+            self.skipTest("optional PDF export dependencies are missing")
+        image = self.v / "3-Drafts/shape.png"
+        image.write_bytes(base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="))
+        name = self.draft("# Attività\n\n![Forma](shape.png)\n\nScrivi una parola.\n\n%%teacher-only%%\n\nSOLUZIONE SEGRETA")
+        self.run_ok("export", name, "--format", "pdf", "--student")
+        pdf = PdfReader(self.v / "5-Exports/Lezione - student.pdf")
+        self.assertIn("Scrivi una parola", " ".join(p.extract_text() for p in pdf.pages))
+        self.assertNotIn("SOLUZIONE SEGRETA", " ".join(p.extract_text() for p in pdf.pages))
+        self.assertTrue(any("/XObject" in p["/Resources"] for p in pdf.pages))
+        before = (self.v / "5-Exports/Lezione - student.pdf").read_bytes()
+        self.draft("![missing](missing.png)\n\n%%teacher-only%%\n")
+        self.assertIn("could not be loaded", self.run_bad("export", name, "--format", "pdf", "--student"))
+        self.assertEqual(before, (self.v / "5-Exports/Lezione - student.pdf").read_bytes())
+        self.draft("![remote](https://example.com/image.png)\n\n%%teacher-only%%\n")
+        self.assertIn("only local vault", self.run_bad("export", name, "--format", "pdf", "--student"))
+        image.write_bytes(b"not an image")
+        self.draft("![bad](shape.png)\n\n%%teacher-only%%\n")
+        self.assertIn("could not be loaded", self.run_bad("export", name, "--format", "pdf", "--student"))
+        self.run_bad("export", self.draft("No marker"), "--format", "pdf", "--student")
 
     def test_materials_are_not_versioned(self):
         self.add()
@@ -555,6 +603,11 @@ class RepoTest(unittest.TestCase):
         for n in names:
             self.assertTrue(filecmp.cmp(a / n / "SKILL.md", b / n / "SKILL.md", shallow=False))
             self.assertIn(f"name: {n}\n", (a / n / "SKILL.md").read_text("utf-8"))
+            left = {p.relative_to(a / n) for p in (a / n).rglob("*") if p.is_file()}
+            right = {p.relative_to(b / n) for p in (b / n).rglob("*") if p.is_file()}
+            self.assertEqual(left, right)
+            for name in left:
+                self.assertEqual((a / n / name).read_bytes(), (b / n / name).read_bytes())
         json.loads((ROOT / ".claude/settings.json").read_text())
 
 

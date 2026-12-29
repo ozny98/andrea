@@ -28,6 +28,7 @@ Speak the user's language, in plain words. They may have no IT experience: run c
    `uv run engine/andrea.py init "vaults/<name>" --title "<title>" --subject "<subject>" --audience "<learners>" --language "<language>"`
 5. If the user doesn't use English, translate the text in `START-HERE.md`, `Guide/*.md` and `2-Knowledge/Map.md`. Keep file names, folder names and links unchanged.
 6. Replace "(to confirm)" in `Guide/Teaching-profile.md` with any lesson length, exam format or class needs the user gave. If they wrote anything that identifies a pupil, leave it out and say why. Then run `save "vaults/<name>" "Guidelines ready"`.
+   If the user supplies a reviewed Markdown file of their own teaching guidelines and asks to use it, run `profile-import "vaults/<name>" "<file>"`; review `Guide/Teaching-notes.md` with them, then save. It is editable and import will not replace existing notes. Do not copy pupil personal information.
 7. Finish by telling the user:
    - the full path of `1-Materials`, where their files go
    - what to add first: main book or chapters, syllabus, one good lesson, one past exam

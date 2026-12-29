@@ -23,6 +23,9 @@ def engine():
 args, extra = sys.argv[1:], []
 if args[:1] == ["--docling"]:
     args, extra = args[1:], ["--with", "docling"]
+if args[:1] == ["export"] and ("--format=pdf" in args or
+        any(args[i:i + 2] == ["--format", "pdf"] for i in range(len(args)))):
+    extra += ["--with", "weasyprint"]
 if args and not args[0].startswith("-") and not (
         len(args) > 1 and (Path(args[1]) / ".andrea" / "vault.json").is_file()):
     args.insert(1, str(VAULT))
