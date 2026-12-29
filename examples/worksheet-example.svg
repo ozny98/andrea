@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="220" viewBox="0 0 720 220" role="img" aria-label="Uno zaino, un libro e una matita">
+ <rect width="720" height="220" fill="white"/>
+ <g fill="none" stroke="#153d4b" stroke-width="6" stroke-linejoin="round" stroke-linecap="round">
+  <path d="M80 168V87Q80 49 120 49H160Q200 49 200 87V168Q200 187 180 187H100Q80 187 80 168Z" fill="#d5e9e9"/>
+  <path d="M119 49V40Q119 22 140 22Q161 22 161 40V49 M98 137Q140 125 182 137V174H98Z"/>
+  <path d="M300 48H400Q416 48 416 65V179H316Q300 179 300 164Z" fill="#e9f1f0"/>
+  <path d="M316 48V179 M341 78H390 M341 97H390"/>
+  <path d="M520 161L589 52L617 70L548 179L515 190Z" fill="#f2ebd8"/>
+  <path d="M580 67L607 84 M515 190L524 165 M534 177L548 179"/>
+ </g>
+</svg>

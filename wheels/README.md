@@ -11,6 +11,7 @@ andrea joins existing tools. It adds only what they don't offer together: page-l
 | [pypdf](https://pypdf.readthedocs.io/) | Basic PDF reading | Downloaded by uv |
 | [Docling](https://github.com/docling-project/docling) | Better reading of tables, formulas and scans | Optional, downloaded by uv |
 | [Pandoc](https://pandoc.org/) | Word files | Downloaded by uv, through pypandoc |
+| [WeasyPrint](https://weasyprint.org/) | Optional printable PDF from HTML/CSS | Downloaded by uv when requested; may need system libraries |
 | [Obsidian](https://obsidian.md/) | Nicer view of the vault | Optional, separate program |
 
 ## Optional extras
