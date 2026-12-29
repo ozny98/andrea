@@ -45,6 +45,8 @@ Prepara il mio vault andrea.
 
 The assistant checks what it needs, creates the vault and tells you which folder to put your files in. Never write pupils' names or other personal data.
 
+Already have notes from an earlier project, such as Markdown files? Put them in a folder inside `1-Materials` and tell the assistant they're your notes. It uses them to find the right pages faster, but always cites the books themselves.
+
 After setup you can open your vault folder, inside `vaults`, directly in Claude Code or Codex: it has its own instructions. If the assistant says its files need updating, for example after you update andrea, let it run `refresh`.
 
 Not sure what to do? Say **"What's next?"** If something goes wrong: **"Go back to the last milestone."**

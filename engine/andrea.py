@@ -424,6 +424,27 @@ def pdf_structure(path: Path) -> tuple[dict[int, str], list[list]]:
         return {}, []
 
 
+def md_blocks(text: str) -> list[tuple[str | None, str]]:
+    """Split Markdown at its headings, so each passage knows its heading path."""
+    out, current, buf, fence = [], {}, [], False
+    def flush():
+        if "".join(buf).strip():
+            out.append((" > ".join(current[k] for k in sorted(current)) or None, "\n".join(buf)))
+        buf.clear()
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fence = not fence
+        m = None if fence else re.match(r"(#{1,6})\s+(.+?)\s*#*\s*$", line)
+        if m:
+            flush()
+            level = len(m.group(1))
+            current = {k: v for k, v in current.items() if k < level}
+            current[level] = m.group(2).strip()
+        buf.append(line)
+    flush()
+    return out or [(None, text)]
+
+
 def page_sections(outline: list[list], total: int) -> dict[int, str]:
     """The chapter and section each page belongs to, such as "2 Fractions > 2.1 Halves"."""
     current: dict[int, str] = {}
@@ -570,7 +591,10 @@ def cmd_ingest(a):
                 renamed.add(twin)
                 print(f"RENAMED  {old} is now {rel}")
                 write_json(vault / ".andrea/sources.json", registry)
-                write_source_index(vault, twin, registry[twin])
+                for note in (vault / SOURCE_NOTES).glob(f"{twin} *.md"):
+                    note.unlink()
+                if rel.lower().endswith(".pdf"):
+                    write_source_index(vault, twin, registry[twin])
                 sid = twin
         if sid and registry[sid]["sha256"] == sha and not a.redo:
             counts["unchanged"] += 1
@@ -594,16 +618,19 @@ def cmd_ingest(a):
         for page, text in sorted(pages.items()):
             if len(re.sub(r"\W", "", text)) < 20:
                 empty.append(page)
-            for part in chunks(text):
-                pid = f"{sid}-p{page:04d}-{digest(part.encode())[:8]}"
-                if pid not in seen:
-                    seen.add(pid)
-                    row = {"id": pid, "page": page, "text": part}
-                    if page in sections:
-                        row["section"] = sections[page]
-                    if page in labels:
-                        row["label"] = labels[page]
-                    rows.append(row)
+            blocks = (md_blocks(text) if path.suffix.lower() == ".md"
+                      else [(sections.get(page), text)])
+            for heading, block in blocks:
+                for part in chunks(block):
+                    pid = f"{sid}-p{page:04d}-{digest(part.encode())[:8]}"
+                    if pid not in seen:
+                        seen.add(pid)
+                        row = {"id": pid, "page": page, "text": part}
+                        if heading:
+                            row["section"] = heading
+                        if page in labels:
+                            row["label"] = labels[page]
+                        rows.append(row)
         write_text(vault / f".andrea/passages/{sid}.jsonl",
                    "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
         registry[sid] = {**registry.get(sid, {}), "path": rel, "sha256": sha, "method": method, "pages": len(pages),
@@ -611,7 +638,8 @@ def cmd_ingest(a):
                          "outline": outline, "labels": {str(k): v for k, v in labels.items()},
                          "basic_pages": basic}
         write_json(vault / ".andrea/sources.json", registry)
-        write_source_index(vault, sid, registry[sid])
+        if path.suffix.lower() == ".pdf":
+            write_source_index(vault, sid, registry[sid])
         cache.unlink(missing_ok=True)
         print(f"READY    {sid}  {len(pages)} pages, {len(rows)} passages ({method})")
         if empty:
@@ -636,18 +664,35 @@ def cmd_ingest(a):
 
 # ---------- evidence ----------
 
+def guide_folders(vault: Path) -> list[str]:
+    return read_json(vault / ".andrea/vault.json", {}).get("guides", [])
+
+
+def is_guide(path: str, folders: list[str]) -> bool:
+    return any(path == f or path.startswith(f + "/") for f in folders)
+
+
 def load_passages(vault: Path) -> dict[str, dict]:
     registry = read_json(vault / ".andrea/sources.json", {})
+    folders = guide_folders(vault)
     out = {}
     for sid, info in registry.items():
         file = vault / f".andrea/passages/{sid}.jsonl"
         if file.exists():
+            guide = is_guide(info["path"], folders)
             for line in file.read_text("utf-8").split("\n"):
                 if line:
                     row = json.loads(line)
-                    out[row["id"]] = {**row, "source": sid, "path": info["path"],
+                    out[row["id"]] = {**row, "source": sid, "path": info["path"], "guide": guide,
                                       "old_paths": info.get("old_paths", [])}
     return out
+
+
+GUIDE_NOTE = "none: earlier notes, use them to find pages in the materials"
+
+
+def cite_or_guide(row: dict) -> str:
+    return GUIDE_NOTE if row.get("guide") else cite(row)
 
 
 def cite(row: dict) -> str:
@@ -758,7 +803,7 @@ def cmd_search(a):
     if not hits:
         print("Nothing found. Try synonyms, or the language used in the materials.")
     for h in hits:
-        print(f"{h['id']}\n  {h['snippet']}\n  cite: {cite(h)}")
+        print(f"{h['id']}\n  {h['snippet']}\n  cite: {cite_or_guide(h)}")
     if a.limit > limit and len(hits) == limit:
         print(f"NOTE  Showing at most {limit} results at once.")
 
@@ -800,7 +845,7 @@ def cmd_read(a):
     for pid in a.ids[:20]:
         if pid not in rows:
             raise Problem(f"Passage not found: {pid}")
-        print(f"--- {pid}\n{rows[pid]['text']}\ncite: {cite(rows[pid])}\n")
+        print(f"--- {pid}\n{rows[pid]['text']}\ncite: {cite_or_guide(rows[pid])}\n")
     if len(a.ids) > 20:
         print(f"NOTE  Showed the first 20. Not shown: {' '.join(a.ids[20:])}")
 
@@ -817,7 +862,9 @@ def emit_passages(rows, content, max_bytes, truncated):
     for row in rows:
         item = {key: row[key] for key in ("id", "source", "path", "page", content)}
         item.update({key: row[key] for key in ("label", "section") if key in row})
-        item["citation"] = cite(row)
+        item["citation"] = None if row.get("guide") else cite(row)
+        if row.get("guide"):
+            item["guide"] = True
         if max_bytes is not None and len(encode(items + [item], False).encode("utf-8")) > max_bytes:
             truncated = True
             break
@@ -904,6 +951,7 @@ def plan_parts(vault: Path, unit_chars: int = UNIT_CHARS) -> list[dict]:
     """Split every source into parts, following its chapters, for building topic notes."""
     registry = read_json(vault / ".andrea/sources.json", {})
     done = read_json(vault / ".andrea/index-done.json", {})
+    folders = guide_folders(vault)
     by_source: dict[str, dict[int, list[dict]]] = {}
     for row in load_passages(vault).values():
         by_source.setdefault(row["source"], {}).setdefault(row["page"], []).append(row)
@@ -944,12 +992,42 @@ def plan_parts(vault: Path, unit_chars: int = UNIT_CHARS) -> list[dict]:
                 mark = digest(" ".join(r["id"] for r in rows).encode())[:12]
                 parts.append({
                     "id": pid, "source": sid, "path": info["path"],
+                    "guide": is_guide(info["path"], folders),
                     "title": title if len(groups) == 1 else f"{title} (part {n} of {len(groups)})",
                     "first_page": group[0], "last_page": group[-1],
                     "printed": f"{printed(info, group[0])}-{printed(info, group[-1])}",
                     "passages": len(rows), "chars": sum(len(r["text"]) for r in rows),
                     "done": done.get(pid) == mark, "mark": mark})
-    return parts
+    return sorted(parts, key=lambda p: not p["guide"])  # earlier notes first: they map the rest
+
+
+def cmd_guides(a):
+    vault = open_vault(a.vault)
+    info = read_json(vault / ".andrea/vault.json", {})
+    folders = list(info.get("guides", []))
+    for name in a.add or []:
+        folder = (vault / name).resolve() if not Path(name).is_absolute() else Path(name).resolve()
+        if not folder.is_relative_to((vault / MATERIALS).resolve()) or not folder.is_dir():
+            raise Problem(f"{name} is not a folder inside {MATERIALS}.")
+        rel = folder.relative_to(vault.resolve()).as_posix()
+        if rel == MATERIALS:
+            raise Problem(f"Choose a folder inside {MATERIALS}, not the whole folder.")
+        if rel not in folders:
+            folders.append(rel)
+    for name in a.remove or []:
+        rel = Path(name).as_posix().rstrip("/")
+        if rel not in folders:
+            raise Problem(f"{name} is not marked as earlier notes.")
+        folders.remove(rel)
+    if a.add or a.remove:
+        write_json(vault / ".andrea/vault.json", {**info, "guides": sorted(folders)})
+        save(vault, "Earlier notes: " + (", ".join(folders) or "none"))
+    registry = read_json(vault / ".andrea/sources.json", {})
+    if not folders:
+        print("No folders are marked as earlier notes.")
+    for f in folders:
+        count = sum(is_guide(i["path"], [f]) for i in registry.values())
+        print(f"GUIDE  {f}: {count} prepared file(s), used to find pages; never cited")
 
 
 def cmd_plan(a):
@@ -968,7 +1046,7 @@ def cmd_plan(a):
     shown = [p for p in parts if not (a.pending and p["done"])][:a.limit]
     finished = sum(p["done"] for p in parts)
     if a.json:
-        keys = ("id", "source", "path", "title", "first_page", "last_page", "printed",
+        keys = ("id", "source", "path", "guide", "title", "first_page", "last_page", "printed",
                 "passages", "chars", "done")
         print(json.dumps({"schema": "andrea.plan/1", "parts": [{k: p[k] for k in keys} for p in shown],
                           "done": finished, "pending": len(parts) - finished,
@@ -976,7 +1054,8 @@ def cmd_plan(a):
                          ensure_ascii=False, separators=(",", ":")))
         return
     for p in shown:
-        print(f"{'done ' if p['done'] else 'to do'}  {p['id']}  {Path(p['path']).name}: {p['title']}, "
+        kind = "guide " if p["guide"] else ""
+        print(f"{'done ' if p['done'] else 'to do'}  {kind}{p['id']}  {Path(p['path']).name}: {p['title']}, "
               f"pages {p['first_page']}-{p['last_page']}, {p['chars']:,} characters")
     rest = [p for p in parts if not p["done"]]
     print(f"{finished} of {len(parts)} parts have topic notes."
@@ -992,6 +1071,8 @@ def check_text(name: str, text: str, rows: dict) -> tuple[list[str], int]:
         row = rows.get(pid)
         if not row:
             errors.append(f"{name}: cites a passage that no longer exists ({pid})")
+        elif row.get("guide"):
+            errors.append(f"{name}: cites earlier notes instead of the materials ({pid})")
         elif path not in (row["path"], *row["old_paths"]) or (page and int(page) != row["page"]):
             errors.append(f"{name}: link does not match its passage ({pid})")
     loose = set(ID_RE.findall(text)) - {c[2] for c in cited}
@@ -1142,6 +1223,7 @@ def vault_status(vault: Path) -> tuple[list[str], str]:
              f"Topic notes: {len(topics)}", f"Parts of materials without topic notes: {len(todo)}",
              f"Drafts to review: {len(drafts)}",
              f"Approved: {len(approved)}", f"Problems: {len(errors)}",
+             f"Folders of earlier notes (guides, never cited): {len(guide_folders(vault))}",
              f"Last milestone: {marks[-1] if marks else 'none'}"]
     if not files and not registry:
         step = f"Add files to {vault / MATERIALS}"
@@ -1220,6 +1302,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true", help="machine-readable passages")
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--max-bytes", type=int, help="maximum UTF-8 JSON output bytes")
+    p = add("guides", cmd_guides, "mark folders of earlier notes, used as guides but never cited")
+    p.add_argument("--add", nargs="+", metavar="FOLDER")
+    p.add_argument("--remove", nargs="+", metavar="FOLDER")
     p = add("plan", cmd_plan, "split sources into parts for topic notes")
     p.add_argument("--done", nargs="+", metavar="PART", help="mark parts as having topic notes")
     p.add_argument("--pending", action="store_true", help="only parts still to do")
