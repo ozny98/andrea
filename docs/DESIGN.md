@@ -9,6 +9,8 @@
 | Any time | `vault-versions` | Milestones, history, going back |
 
 ## Decisions
+- **Large sources are split into parts by chapter**, so each helper agent reads a manageable piece, and finished parts are remembered between sessions. The engine finds chapters and printed page numbers; Claude only does the understanding.
+- **Earlier notes are guides, never evidence.** They speed up mapping, but citations always point to the materials.
 - **A vault can be opened on its own.** `init` and `refresh` write `AGENTS.md`, `CLAUDE.md`, the vault skills and `.andrea/andrea.py`, which finds the engine. They are made from the toolkit, so the vault's history ignores them and going back never restores old instructions.
 - **Reuse first.** andrea is the layer that joins existing tools; see `wheels/README.md`.
 - **uv handles installation**, so users don't manage Python or libraries.
