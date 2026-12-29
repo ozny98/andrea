@@ -1,0 +1,142 @@
+{
+  "fixture_sha256": {
+    "equations.pdf": "f572aaa67ba7612634c767a7e4afb59b365739fef6530814cad431aab7a9abb1",
+    "language.txt": "898f2be8032404d6bd292149e88fa4e7427271744c73d63ef6ee5fcfceab6135",
+    "overlap.txt": "738641c0cf8b30f02dfc142eb871b5c3dcfbbf4db747feefbec4ac2dfb6f1aad",
+    "scan.pdf": "e3b9e63d98b0c6b3028fb7552094165d5be01bb67e1968ceddea7acfeee03fcb",
+    "table.pdf": "408f534f4d557bb49fd5b55c1108e15409d0dadafec9c947a91cec424a487913"
+  },
+  "engine_revision": "85b6d71dfa03863b5023ad528d960bc03fb5ca09",
+  "python": "3.13.16",
+  "evaluation_sha256": {
+    "fixtures.py": "5de85edf2eb5e3102b0cc4feb6b6a52ba8eadc7dfd17f42bad4f776f07b73878",
+    "ground_truth.json": "f8a0cec34c0528e31fbf556c54833e8a0761e34c328225efc3a1161ac4d29b4a",
+    "run.py": "0c00f87b7a05c55d5ec767b89706184c5b670907c7a949141261fcf8316b803f"
+  },
+  "platform": "Linux-7.0.14-29-pve-x86_64-with-glibc2.36",
+  "pypdf_version": "7.4.2",
+  "extractor": "basic",
+  "ingestion": {
+    "elapsed_ms": 222.202,
+    "peak_rss_kib": 26316,
+    "exit_code": 0,
+    "reported_file_failures": 0,
+    "warnings": [
+      "WARNING  read in basic mode: check formulas and tables against the original",
+      "WARNING  little or no text on pages: 1",
+      "WARNING  read in basic mode: check formulas and tables against the original",
+      "WARNING  read in basic mode: check formulas and tables against the original"
+    ],
+    "pages_without_text": {
+      "scan.pdf": [
+        1
+      ]
+    },
+    "failed_fidelity_checks": 1,
+    "checks": [
+      {
+        "source": "equations.pdf",
+        "page": 1,
+        "expected": "1/2 = 2/4",
+        "kind": "equation",
+        "found": true
+      },
+      {
+        "source": "equations.pdf",
+        "page": 1,
+        "expected": "Multiply numerator and denominator by the same nonzero number.",
+        "kind": "prose",
+        "found": true
+      },
+      {
+        "source": "table.pdf",
+        "page": 1,
+        "expected": "1/2 0.5",
+        "kind": "table_row",
+        "found": true
+      },
+      {
+        "source": "table.pdf",
+        "page": 1,
+        "expected": "1/4 0.25",
+        "kind": "table_row",
+        "found": true
+      },
+      {
+        "source": "scan.pdf",
+        "page": 1,
+        "expected": "HALF IS 1/2",
+        "kind": "image_only",
+        "found": false
+      },
+      {
+        "source": "language.txt",
+        "page": 1,
+        "expected": "hola means hello",
+        "kind": "language",
+        "found": true
+      }
+    ]
+  },
+  "retrieval": {
+    "search_calls": 4,
+    "citation_reference_errors": 0,
+    "recall_at_5_macro": 0.75,
+    "recall_at_10_macro": 0.75,
+    "queries": [
+      {
+        "id": "equivalent",
+        "recall_at_5": 1.0,
+        "recall_at_10": 1.0,
+        "expected_relevant": 2,
+        "returned": 3,
+        "citation_reference_errors": 0,
+        "truncated": false,
+        "elapsed_ms": 61.429,
+        "peak_rss_kib": 17460,
+        "output_bytes": 876,
+        "output_tokens": null
+      },
+      {
+        "id": "decimal",
+        "recall_at_5": 1.0,
+        "recall_at_10": 1.0,
+        "expected_relevant": 1,
+        "returned": 3,
+        "citation_reference_errors": 0,
+        "truncated": false,
+        "elapsed_ms": 85.76,
+        "peak_rss_kib": 17472,
+        "output_bytes": 876,
+        "output_tokens": null
+      },
+      {
+        "id": "spanish",
+        "recall_at_5": 1.0,
+        "recall_at_10": 1.0,
+        "expected_relevant": 1,
+        "returned": 1,
+        "citation_reference_errors": 0,
+        "truncated": false,
+        "elapsed_ms": 94.924,
+        "peak_rss_kib": 17468,
+        "output_bytes": 269,
+        "output_tokens": null
+      },
+      {
+        "id": "scan",
+        "recall_at_5": 0.0,
+        "recall_at_10": 0.0,
+        "expected_relevant": 1,
+        "returned": 1,
+        "citation_reference_errors": 0,
+        "truncated": false,
+        "elapsed_ms": 91.701,
+        "peak_rss_kib": 17304,
+        "output_bytes": 301,
+        "output_tokens": null
+      }
+    ]
+  },
+  "model_evaluation": "pending; no agent or token usage measured"
+}
