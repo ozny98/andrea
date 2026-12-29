@@ -23,11 +23,11 @@ Speak the user's language, in plain words. They may have no IT experience: run c
 
    If a command is still not found afterwards, ask the user to close and reopen the app, then say "continue". If the computer blocks installation, tell them what to ask their IT support for. Don't work around it.
 2. Run `uv run engine/andrea.py status`. The first run downloads what andrea needs and can take a few minutes. If a vault already exists, show its next step instead of creating another, unless the user wants a new one.
-3. Ask in one message: subject, learners (age or level), language of the lessons. Suggest a vault name.
+3. Take what the user already gave, for example from the first prompt in `README.md`. Ask in one message only for what is missing of: subject, learners (age or level), language of the lessons. Suggest a vault name if none was given. Don't ask for the optional details.
 4. Run:
    `uv run engine/andrea.py init "vaults/<name>" --title "<title>" --subject "<subject>" --audience "<learners>" --language "<language>"`
 5. If the user doesn't use English, translate the text in `START-HERE.md`, `Guide/*.md` and `2-Knowledge/Map.md`. Keep file names, folder names and links unchanged.
-6. Run `save "vaults/<name>" "Guidelines ready"`.
+6. Replace "(to confirm)" in `Guide/Teaching-profile.md` with any lesson length, exam format or class needs the user gave. If they wrote anything that identifies a pupil, leave it out and say why. Then run `save "vaults/<name>" "Guidelines ready"`.
 7. Finish by telling the user:
    - the full path of `1-Materials`, where their files go
    - what to add first: main book or chapters, syllabus, one good lesson, one past exam
