@@ -34,5 +34,6 @@ Speak the user's language, in plain words. They may have no IT experience: run c
    - not to add pupils' personal data, and that passages from their files are sent to the AI service they are using
    - to keep their own copy of the originals
    - to say "Prepare my materials" when ready
+   - that next time they can open the vault folder itself in Claude Code or Codex
 
 Never initialize a folder that already has files. The engine refuses; don't work around it.

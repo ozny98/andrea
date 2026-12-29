@@ -45,6 +45,8 @@ Prepara il mio vault andrea.
 
 The assistant checks what it needs, creates the vault and tells you which folder to put your files in. Never write pupils' names or other personal data.
 
+After setup you can open your vault folder, inside `vaults`, directly in Claude Code or Codex: it has its own instructions. If the assistant says its files need updating, for example after you update andrea, let it run `refresh`.
+
 Not sure what to do? Say **"What's next?"** If something goes wrong: **"Go back to the last milestone."**
 
 Obsidian is optional. Open the vault folder in it for a nicer view of notes and links.

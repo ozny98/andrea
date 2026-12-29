@@ -2,6 +2,7 @@ import filecmp
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -283,6 +284,83 @@ class EngineTest(VaultCase):
         tracked = subprocess.run(["git", "ls-files"], cwd=self.v, capture_output=True, text=True).stdout
         self.assertNotIn("1-Materials", tracked)
         self.assertIn(".andrea/passages/S-0001.jsonl", tracked)
+
+
+class VaultFolderTest(VaultCase):
+    """A vault opened on its own in Claude Code or Codex."""
+
+    def git_out(self, *args):
+        return subprocess.run(["git", *args], cwd=self.v, capture_output=True, text=True).stdout
+
+    def test_assistant_files_are_made_and_not_versioned(self):
+        for name in ("AGENTS.md", "CLAUDE.md", ".andrea/andrea.py", ".claude/settings.json",
+                     ".claude/skills/content-build/SKILL.md", ".agents/skills/vault-versions/SKILL.md"):
+            self.assertTrue((self.v / name).is_file(), name)
+        self.assertFalse((self.v / ".claude/skills/project-init").exists())
+        tracked = self.git_out("ls-files")
+        for name in ("AGENTS.md", "CLAUDE.md", ".claude", ".agents", ".andrea/andrea.py"):
+            self.assertNotIn(name, tracked)
+        self.assertIn(ROOT.as_posix(), (self.v / "AGENTS.md").read_text("utf-8"))
+        json.loads((self.v / ".claude/settings.json").read_text())
+        for skill in (self.v / ".claude/skills").glob("*/SKILL.md"):
+            text = skill.read_text("utf-8")
+            self.assertNotIn("vaults/<name>", text)
+            self.assertNotIn("engine/andrea.py", text)
+            for ref in re.findall(r"`([A-Za-z]:/[^`]+|/[^`]+)`", text):
+                if ref.startswith(ROOT.as_posix()):
+                    self.assertTrue(Path(ref).exists(), ref)
+            self.assertEqual(text, (self.v / ".agents/skills" / skill.parent.name / "SKILL.md")
+                             .read_text("utf-8"))
+
+    def test_launcher_runs_commands_for_this_vault(self):
+        if not shutil.which("uv"):
+            self.skipTest("uv is missing")
+        (self.v / "1-Materials/a.md").write_text("Le frazioni equivalenti hanno lo stesso valore.")
+
+        def launch(*args):
+            r = subprocess.run([sys.executable, ".andrea/andrea.py", *args], cwd=self.v,
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return r.stdout
+
+        launch("ingest")
+        self.assertIn("S-0001", launch("search", "frazioni"))
+        self.assertIn("S-0001", launch("search", ".", "frazioni"))
+        self.assertIn(str(self.v.resolve()), launch("status"))
+
+    def test_outdated_files_are_noticed_and_refreshed(self):
+        sys.path.insert(0, str(ROOT / "engine"))
+        import andrea
+        vault = self.v.resolve()
+        self.assertEqual(andrea.stale_agent_files(vault), [])
+        (self.v / "AGENTS.md").write_text("old")
+        (self.v / ".claude/skills/old-skill").mkdir()
+        self.assertIn("run `refresh`", self.run_ok("status"))
+        before = self.git_out("rev-parse", "HEAD")
+        self.run_ok("refresh")
+        self.assertEqual(andrea.stale_agent_files(vault), [])
+        self.assertFalse((self.v / ".claude/skills/old-skill").exists())
+        self.assertEqual(self.git_out("rev-parse", "HEAD"), before)
+
+    def test_going_back_keeps_current_assistant_files(self):
+        self.draft("x")
+        self.run_ok("save", "draft")
+        agents = (self.v / "AGENTS.md").read_bytes()
+        self.run_ok("restore", "milestone-001-new-vault", "--yes")
+        self.assertEqual((self.v / "AGENTS.md").read_bytes(), agents)
+        self.assertTrue((self.v / ".andrea/andrea.py").is_file())
+
+    def test_older_vault_gets_files_with_refresh(self):
+        for name in ("AGENTS.md", "CLAUDE.md", ".andrea/andrea.py"):
+            (self.v / name).unlink()
+        shutil.rmtree(self.v / ".claude")
+        shutil.rmtree(self.v / ".agents")
+        ignore = self.v / ".gitignore"
+        ignore.write_text(ignore.read_text().split("# Assistant files")[0])
+        self.run_ok("save", "old vault")
+        self.run_ok("refresh")
+        self.assertTrue((self.v / "AGENTS.md").is_file())
+        self.assertEqual(self.git_out("status", "--porcelain"), "")
 
 
 class StatusTest(VaultCase):
