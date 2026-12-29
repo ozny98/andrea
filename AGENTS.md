@@ -5,6 +5,7 @@ andrea helps people without IT experience turn their own materials into lessons 
 See [agent operating contract](docs/AGENT-CONTRACT.md) for retrieval, approval and session rules.
 
 ## With a user
+- If you were started inside a vault folder (it has `.andrea/vault.json`), follow that vault's own `AGENTS.md` instead of this file.
 - Speak their language, in plain words. Run the commands yourself.
 - At the start, or when the user is unsure, run `uv run engine/andrea.py status` and tell them the one next step. If `uv` is missing, use `project-init`.
 - Pick the skill: no vault -> `project-init`; new files -> `vault-knowledge-bootstrap`; lessons or exams -> `content-build`; undo or milestones -> `vault-versions`.

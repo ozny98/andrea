@@ -2,6 +2,7 @@ import filecmp
 import hashlib
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,23 @@ def make_pdf(pages):
     out += "".join(f"{o:010d} 00000 n \n" for o in offsets)
     out += f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
     return out.encode()
+
+
+def make_book(pages, outline=(), labels_from=None):
+    """A PDF with a built-in table of contents and printed page numbers."""
+    import io
+    from pypdf import PdfWriter
+    w = PdfWriter(clone_from=io.BytesIO(make_pdf(pages)))
+    if labels_from:
+        w.set_page_label(0, labels_from - 2, "/r")
+        w.set_page_label(labels_from - 1, len(pages) - 1, "/D", start=1)
+    parents = {}
+    for page, level, title in outline:
+        parents[level] = w.add_outline_item(title=title, page_number=page - 1,
+                                            parent=parents.get(level - 1) if level else None)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
 
 
 class VaultCase(unittest.TestCase):
@@ -283,6 +301,216 @@ class EngineTest(VaultCase):
         tracked = subprocess.run(["git", "ls-files"], cwd=self.v, capture_output=True, text=True).stdout
         self.assertNotIn("1-Materials", tracked)
         self.assertIn(".andrea/passages/S-0001.jsonl", tracked)
+
+
+class VaultFolderTest(VaultCase):
+    """A vault opened on its own in Claude Code or Codex."""
+
+    def git_out(self, *args):
+        return subprocess.run(["git", *args], cwd=self.v, capture_output=True, text=True).stdout
+
+    def test_assistant_files_are_made_and_not_versioned(self):
+        for name in ("AGENTS.md", "CLAUDE.md", ".andrea/andrea.py", ".claude/settings.json",
+                     ".claude/skills/content-build/SKILL.md", ".agents/skills/vault-versions/SKILL.md"):
+            self.assertTrue((self.v / name).is_file(), name)
+        self.assertFalse((self.v / ".claude/skills/project-init").exists())
+        tracked = self.git_out("ls-files")
+        for name in ("AGENTS.md", "CLAUDE.md", ".claude", ".agents", ".andrea/andrea.py"):
+            self.assertNotIn(name, tracked)
+        self.assertIn(ROOT.as_posix(), (self.v / "AGENTS.md").read_text("utf-8"))
+        json.loads((self.v / ".claude/settings.json").read_text())
+        for skill in (self.v / ".claude/skills").glob("*/SKILL.md"):
+            text = skill.read_text("utf-8")
+            self.assertNotIn("vaults/<name>", text)
+            self.assertNotIn("engine/andrea.py", text)
+            for ref in re.findall(r"`([A-Za-z]:/[^`]+|/[^`]+)`", text):
+                if ref.startswith(ROOT.as_posix()):
+                    self.assertTrue(Path(ref).exists(), ref)
+            self.assertEqual(text, (self.v / ".agents/skills" / skill.parent.name / "SKILL.md")
+                             .read_text("utf-8"))
+
+    def test_launcher_runs_commands_for_this_vault(self):
+        if not shutil.which("uv"):
+            self.skipTest("uv is missing")
+        (self.v / "1-Materials/a.md").write_text("Le frazioni equivalenti hanno lo stesso valore.")
+
+        def launch(*args):
+            r = subprocess.run([sys.executable, ".andrea/andrea.py", *args], cwd=self.v,
+                               capture_output=True, text=True, encoding="utf-8")
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            return r.stdout
+
+        launch("ingest")
+        self.assertIn("S-0001", launch("search", "frazioni"))
+        self.assertIn("S-0001", launch("search", ".", "frazioni"))
+        self.assertIn(str(self.v.resolve()), launch("status"))
+
+    def test_outdated_files_are_noticed_and_refreshed(self):
+        sys.path.insert(0, str(ROOT / "engine"))
+        import andrea
+        vault = self.v.resolve()
+        self.assertEqual(andrea.stale_agent_files(vault), [])
+        (self.v / "AGENTS.md").write_text("old")
+        (self.v / ".claude/skills/old-skill").mkdir()
+        self.assertIn("run `refresh`", self.run_ok("status"))
+        before = self.git_out("rev-parse", "HEAD")
+        self.run_ok("refresh")
+        self.assertEqual(andrea.stale_agent_files(vault), [])
+        self.assertFalse((self.v / ".claude/skills/old-skill").exists())
+        self.assertEqual(self.git_out("rev-parse", "HEAD"), before)
+
+    def test_going_back_keeps_current_assistant_files(self):
+        self.draft("x")
+        self.run_ok("save", "draft")
+        agents = (self.v / "AGENTS.md").read_bytes()
+        self.run_ok("restore", "milestone-001-new-vault", "--yes")
+        self.assertEqual((self.v / "AGENTS.md").read_bytes(), agents)
+        self.assertTrue((self.v / ".andrea/andrea.py").is_file())
+
+    def test_older_vault_gets_files_with_refresh(self):
+        for name in ("AGENTS.md", "CLAUDE.md", ".andrea/andrea.py"):
+            (self.v / name).unlink()
+        shutil.rmtree(self.v / ".claude")
+        shutil.rmtree(self.v / ".agents")
+        ignore = self.v / ".gitignore"
+        ignore.write_text(ignore.read_text().split("# Assistant files")[0])
+        self.run_ok("save", "old vault")
+        self.run_ok("refresh")
+        self.assertTrue((self.v / "AGENTS.md").is_file())
+        self.assertEqual(self.git_out("status", "--porcelain"), "")
+
+
+class LargeSourceTest(VaultCase):
+    def book(self, n=60):
+        words = ["fractions equivalent value " * 20 if i < 30 else "geometry right triangles " * 20
+                 for i in range(1, n + 1)]
+        pages = [f"Page {i} {w}" for i, w in enumerate(words, 1)]
+        return make_book(pages, [(3, 0, "1 Fractions"), (5, 1, "1.1 Equivalent"), (30, 0, "2 Geometry")],
+                         labels_from=3)
+
+    def test_chapters_printed_pages_and_contents_page(self):
+        out = self.add("Big book.pdf", self.book())
+        self.assertIn("pages 26-50 of 60", out)
+        self.assertIn("contents found: 2 chapters", out)
+        hit = json.loads(self.run_ok("search", "triangles", "--json", "--limit", "1"))["passages"][0]
+        self.assertEqual((hit["page"], hit["label"], hit["section"]), (30, "28", "2 Geometry"))
+        self.assertIn("#page=30|Big book, p. 28]]", hit["citation"])
+        row = json.loads(self.run_ok("read", "--source", "S-0001", "--pages", "6", "--json"))["passages"][0]
+        self.assertEqual(row["section"], "1 Fractions > 1.1 Equivalent")
+        note = (self.v / "2-Knowledge/Sources/S-0001 Big book.md").read_text("utf-8")
+        self.assertIn("[[1-Materials/Big book.pdf#page=30|2 Geometry]], p. 28 (PDF page 30)", note)
+        self.assertIn("  - [[1-Materials/Big book.pdf#page=5|1.1 Equivalent]]", note)
+        self.run_ok("check")
+        self.assertNotIn("Sources", self.run_ok("check"))
+
+    def test_plan_follows_chapters_and_remembers(self):
+        self.add("Big book.pdf", self.book())
+        parts = json.loads(self.run_ok("plan", "--json"))["parts"]
+        self.assertEqual([(p["first_page"], p["last_page"]) for p in parts], [(1, 2), (3, 29), (30, 60)])
+        self.assertEqual(parts[2]["title"], "2 Geometry")
+        self.assertEqual(parts[2]["printed"], "28-58")
+        self.run_bad("plan", "--done", "S-0001:p1-99")
+        self.run_ok("plan", "--done", parts[1]["id"])
+        self.assertIn("1 of 3 parts", self.run_ok("plan"))
+        self.assertEqual(len(json.loads(self.run_ok("plan", "--pending", "--json"))["parts"]), 2)
+        (self.v / "2-Knowledge/Frazioni.md").write_text("Note")
+        sys.path.insert(0, str(ROOT / "engine"))
+        import andrea
+        self.assertIn("2 part(s) left", andrea.vault_status(self.v.resolve())[1])
+
+    def test_large_chapters_are_split(self):
+        sys.path.insert(0, str(ROOT / "engine"))
+        import andrea
+        self.add("Big book.pdf", self.book())
+        parts = andrea.plan_parts(self.v.resolve(), unit_chars=12000)
+        self.assertTrue(all(p["chars"] <= 12000 for p in parts))
+        self.assertTrue(any(p["title"].startswith("2 Geometry (part 1 of") for p in parts))
+        pages = [pg for p in parts for pg in range(p["first_page"], p["last_page"] + 1)]
+        self.assertEqual(pages, list(range(1, 61)))
+
+    def test_read_by_pages_and_skip(self):
+        self.add("Big book.pdf", self.book())
+        ids = [p["id"] for p in json.loads(self.run_ok("read", "--source", "S-0001", "--pages", "10-14",
+                                                         "--json"))["passages"]]
+        self.assertEqual([int(i.split("-p")[1][:4]) for i in ids], [10, 11, 12, 13, 14])
+        rest = json.loads(self.run_ok("read", "--source", "S-0001", "--pages", "10-14", "--skip", "3",
+                                      "--json"))["passages"]
+        self.assertEqual([p["id"] for p in rest], ids[3:])
+        self.run_bad("read", "--pages", "1-3")
+        self.run_bad("read", "--source", "S-0009")
+        self.assertIn("Nothing found", self.run_ok("search", "triangles", "--source", "S-0001", "--pages", "1-20"))
+
+    def test_interrupted_reading_continues(self):
+        sys.path.insert(0, str(ROOT / "engine"))
+        import andrea
+        path = self.v / "1-Materials/Big book.pdf"
+        path.write_bytes(self.book())
+        cache = Path(self.tmp.name) / "cache.jsonl"
+        real, calls = andrea.extract_pypdf, []
+
+        def broken(p, first=1, last=None, reader=None):
+            calls.append(first)
+            if len(calls) == 2:
+                raise RuntimeError("power cut")
+            return real(p, first, last, reader)
+
+        andrea.extract_pypdf = broken
+        try:
+            with self.assertRaises(RuntimeError):
+                andrea.extract(path, "basic", False, True, cache)
+        finally:
+            andrea.extract_pypdf = real
+        self.assertEqual(len(cache.read_text().splitlines()), 25)
+        calls.clear()
+
+        def counting(p, first=1, last=None, reader=None):
+            calls.append(first)
+            return real(p, first, last, reader)
+
+        andrea.extract_pypdf = counting
+        try:
+            _, pages, _ = andrea.extract(path, "basic", False, True, cache)
+        finally:
+            andrea.extract_pypdf = real
+        self.assertEqual(calls, [26, 51])
+        self.assertEqual(pages, andrea.extract(path, "basic", False, True)[1])
+
+    def test_unfinished_reading_is_not_versioned(self):
+        self.add("Big book.pdf", self.book())
+        self.assertIn("/.andrea/reading/", (self.v / ".gitignore").read_text())
+        self.assertFalse(any((self.v / ".andrea/reading").glob("*")))
+
+
+class GuideTest(VaultCase):
+    NOTES = "# Frazioni\n\nVedi libro p. 3.\n\n## Equivalenti\n\nStesso valore, pagina 5.\n"
+
+    def setUp(self):
+        super().setUp()
+        (self.v / "1-Materials/fontine").mkdir()
+        (self.v / "1-Materials/fontine/frazioni.md").write_text(self.NOTES, encoding="utf-8")
+        self.add("book.pdf", make_pdf(["Equivalent fractions have the same value"]))
+
+    def test_guides_are_found_but_never_cited(self):
+        self.run_bad("guides", "--add", "../x")
+        self.run_bad("guides", "--add", "1-Materials")
+        self.assertIn("1 prepared file", self.run_ok("guides", "--add", "1-Materials/fontine"))
+        hits = json.loads(self.run_ok("search", "equivalenti", "--json"))["passages"]
+        guide = [h for h in hits if h.get("guide")][0]
+        self.assertIsNone(guide["citation"])
+        self.assertEqual(guide["section"], "Frazioni > Equivalenti")
+        self.assertIn("cite: none: earlier notes", self.run_ok("search", "equivalenti"))
+        pid = guide["id"]
+        self.draft(f"Claim [[1-Materials/fontine/frazioni.md|x]] %%{pid}%%")
+        self.assertIn("cites earlier notes", self.run_bad("check"))
+        self.assertIn("earlier notes", self.run_bad("approve", "3-Drafts/Lezione.md"))
+
+    def test_guides_come_first_in_the_plan(self):
+        self.run_ok("guides", "--add", "1-Materials/fontine")
+        parts = json.loads(self.run_ok("plan", "--json"))["parts"]
+        self.assertEqual([p["guide"] for p in parts], [True, False])
+        self.assertIn("to do  guide ", self.run_ok("plan"))
+        self.run_ok("guides", "--remove", "1-Materials/fontine")
+        self.assertIn("No folders", self.run_ok("guides"))
 
 
 class StatusTest(VaultCase):
