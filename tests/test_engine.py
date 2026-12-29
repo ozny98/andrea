@@ -192,6 +192,71 @@ class EngineTest(VaultCase):
         self.assertIn("too small", self.run_bad("read", hit["id"], "--json", "--max-bytes", "1"))
         self.assertIn("Passage not found", self.run_bad("read", hit["id"], "missing", "--json"))
 
+    def files(self):
+        return {p.relative_to(self.v).as_posix(): p.read_bytes() for p in self.v.rglob("*") if p.is_file()}
+
+    def test_special_characters_in_file_names(self):
+        names = ["C# intro.pdf", "100% [new] (v2) ^ caffè.pdf"]
+        for i, name in enumerate(names):
+            self.add(name, make_pdf([f"Equivalent fractions topic{i} have the same value"]))
+        for i, name in enumerate(names):
+            cite = self.cite(f"topic{i}")
+            self.run_ok("approve", self.draft(f"Claim {cite}", f"L{i}.md"))
+            self.draft(cite.replace("#page=1", "#page=7"), "bad.md")
+            self.assertIn("does not match", self.run_bad("check"))
+            (self.v / "3-Drafts/bad.md").unlink()
+        self.run_ok("check")
+        try:
+            import pypandoc
+        except ImportError:
+            return
+        self.run_ok("export", "4-Approved/L0.md")
+        text = pypandoc.convert_file(str(self.v / "5-Exports/L0.docx"), "plain").replace("\u00a0", " ")
+        self.assertEqual(text.strip(), "Claim C# intro, p. 1")
+
+    def test_renamed_file_keeps_citations(self):
+        self.add("old.pdf", make_pdf(["Equivalent fractions have the same value"]))
+        self.draft("Claim " + self.cite("fractions"))
+        self.run_ok("approve", self.draft("Approved " + self.cite("fractions"), "ok.md"))
+        approved = (self.v / "4-Approved/ok.md").read_bytes()
+        m = self.v / "1-Materials"
+        (m / "old.pdf").rename(m / "C# new.pdf")
+        self.assertIn("UPDATED  3-Drafts/Lezione.md", self.run_ok("ingest"))
+        self.assertIn("4-Approved/ok.md: some links use a file's old name", self.run_ok("check"))
+        self.assertEqual((self.v / "4-Approved/ok.md").read_bytes(), approved)
+        self.assertEqual((self.v / "3-Drafts/Lezione.md").read_text("utf-8"),
+                         "Claim " + self.cite("fractions"))
+
+    def test_remove_source(self):
+        self.add("a.md", "Le frazioni equivalenti hanno lo stesso valore.")
+        self.add("b.md", "Geometria dei triangoli rettangoli")
+        pid = re.search(r"%%(.+)%%", self.cite("geometria")).group(1)
+        self.run_ok("quality", "--add", "triangoli rettangoli", pid)
+        self.draft("Claim " + self.cite("geometria"))
+        self.run_bad("remove", "S-0002")  # the original is still there
+        self.run_bad("remove", "../x")
+        (self.v / "1-Materials/b.md").unlink()
+        self.run_ok("ingest")
+        before = self.files()
+        self.assertIn("3-Drafts/Lezione.md", self.run_ok("remove", "S-0002"))
+        self.assertEqual(self.files(), before)
+        self.run_ok("remove", "S-0002", "--yes")
+        self.assertIn("Nothing found", self.run_ok("search", "geometria"))
+        self.assertIn("no longer exists", self.run_bad("check"))
+        self.assertIn("No test questions", self.run_ok("quality"))
+        self.assertIn("S-0003", self.add("c.md", "Probabilità degli eventi indipendenti"))
+        (self.v / "3-Drafts/Lezione.md").unlink()
+        self.run_ok("milestone", "clean")
+
+    def test_read_says_what_it_left_out(self):
+        for i in range(22):
+            (self.v / f"1-Materials/f{i:02d}.md").write_text(f"Le frazioni, esempio {i}.")
+        self.run_ok("ingest")
+        ids = [r["id"] for r in __import__("andrea").load_passages(self.v.resolve()).values()] \
+            if False else re.findall(r"S-\d{4}-p\d{4}-[0-9a-f]{8}", "".join(
+                p.read_text() for p in (self.v / ".andrea/passages").glob("*.jsonl")))
+        self.assertIn("Not shown: " + " ".join(ids[20:]), self.run_ok("read", *ids))
+
     def test_milestone_refused_when_quality_falls(self):
         self.add()
         pid = re.search(r"%%(.+)%%", self.cite()).group(1)

@@ -5,7 +5,8 @@
     ],
     "ask": [
       "Bash(uv run engine/andrea.py approve *)",
-      "Bash(uv run engine/andrea.py restore *)"
+      "Bash(uv run engine/andrea.py restore *)",
+      "Bash(uv run engine/andrea.py remove *)"
     ],
     "deny": [
       "Edit(/vaults/*/4-Approved/**)",

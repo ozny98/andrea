@@ -10,6 +10,10 @@ Vault setup, basic PDF/text extraction and optional Docling, page-scoped passage
 
 - Restore preview called `save` before checking `--yes`, staging and committing current work while claiming nothing changed. Fixed in `engine/andrea.py` `cmd_restore`; the regression test snapshots all vault and Git files.
 - JSON retrieval, output budgets, and an honest result-limit indication were absent; `read` silently stopped after 20 IDs. The new JSON interface addresses these gaps without changing the existing text interface (`cmd_search`, `cmd_read`).
+- Citations to files whose names contain `#`, `|`, `^`, `[`, `]` or `%` were always reported as broken. Fixed: such files get an encoded standard link (`cite`, `CITE_LINK_RE`).
+- Renaming a source file made every citation to it fail `check`. Fixed: `ingest` updates links in notes and drafts; approved work is not edited and its old links stay valid, with a warning.
+- A deleted source stayed searchable, with no way to remove it. Fixed: `remove`, which previews first. Earlier saved versions still contain its text.
+- Text-mode `read` dropped IDs after the 20th without saying so. Fixed: it lists them.
 
 ## Architectural limitations and hypotheses
 
