@@ -4,6 +4,8 @@ Turn your own books and handouts into lessons and exams by asking in plain langu
 
 > **Version 0.2, early.** See [what is tested](docs/DESIGN.md#what-is-tested). Always review lessons and exams before using them.
 
+**[Guida completa in italiano](docs/GUIDA-ITALIANO.md)** — dal primo archivio alle lezioni, verifiche e schede da stampare.
+
 ## Start
 You need Claude Code or Codex. The assistant checks for the two free helpers it needs, and asks before installing them.
 
