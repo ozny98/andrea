@@ -59,6 +59,8 @@ Ask for an illustrated worksheet and review its draft. For a PDF, andrea can run
 The first run installs WeasyPrint; on some computers it may also need system libraries. Images must be local files inside the vault. The teacher-only section starts with a line containing `%%teacher-only%%`; it is left out of the student version. Inspect every PDF page and check that it contains no answers before printing. Word export remains available.
 See the [sample worksheet](examples/worksheet-example.pdf) and its [editable Markdown](examples/worksheet-example.md).
 
+For an illustration, andrea can use a picture you provide or an image tool available in your assistant. It can copy a local PNG or JPEG into the draft with `image-import`; it will not replace an existing picture. Image tools vary between assistants. If no suitable tool or picture is available, andrea can still make a text-only worksheet.
+
 If you already have teaching guidelines in a Markdown file, ask andrea to review and import them with `profile-import "vaults/<name>" "<guidelines.md>"`. They become the editable `Guide/Teaching-notes.md`; an existing file is never replaced. Do not include pupils' personal information. If you open the vault itself, its assistant can run the same command without the vault path.
 
 ## Your files

@@ -8,7 +8,7 @@ At the start or when uncertain, run `uv run engine/andrea.py status` and give th
 
 ## Operations and approval
 
-`status`, `sources`, `search`, `read`, `check`, `history`, `plan` and `guides` without options, and `restore` or `remove` without `--yes` are read-only. `init`, `ingest`, `save`, `milestone`, `quality --add`, `approve`, `export`, `refresh`, `profile-import`, `plan --done`, `guides --add` and `--remove`, `restore --yes` and `remove --yes` mutate files or history. Inside a vault folder, run commands as `uv run .andrea/andrea.py <command>` without the vault path. Skills may also write drafts, knowledge notes and preferences as specified. Do not edit `1-Materials`, `4-Approved`, or `.andrea` by hand. Only the user can approve a document or replacement; obtain explicit consent for `restore --yes` and `remove --yes`. Do not upload a vault without permission. Do not overwrite human edits silently.
+`status`, `sources`, `search`, `read`, `check`, `history`, `plan` and `guides` without options, and `restore` or `remove` without `--yes` are read-only. `init`, `ingest`, `save`, `milestone`, `quality --add`, `approve`, `export`, `refresh`, `profile-import`, `image-import`, `plan --done`, `guides --add` and `--remove`, `restore --yes` and `remove --yes` mutate files or history. Inside a vault folder, run commands as `uv run .andrea/andrea.py <command>` without the vault path. Skills may also write drafts, knowledge notes and preferences as specified. Do not edit `1-Materials`, `4-Approved`, or `.andrea` by hand. Only the user can approve a document or replacement; obtain explicit consent for `restore --yes` and `remove --yes`. Do not upload a vault without permission. Do not overwrite human edits silently.
 
 ## Retrieval and citations
 

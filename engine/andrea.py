@@ -393,6 +393,42 @@ def cmd_profile_import(a):
     print("Imported Guide/Teaching-notes.md. Review and edit it, then save a version.")
 
 
+def cmd_image_import(a):
+    """Place an explicitly selected local illustration in drafts without replacing one."""
+    vault = open_vault(a.vault)
+    source = Path(a.file).expanduser().resolve()
+    if not source.is_file():
+        raise Problem("Choose an existing local PNG or JPEG image.")
+    try:
+        with source.open("rb") as fh:
+            data = fh.read(25 * 1024 * 1024 + 1)
+    except OSError as exc:
+        raise Problem(f"Could not read the image: {exc}") from exc
+    if len(data) > 25 * 1024 * 1024:
+        raise Problem("The image is larger than 25 MiB.")
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        extension = ".png"
+    elif data.startswith(b"\xff\xd8\xff"):
+        extension = ".jpg"
+    else:
+        raise Problem("The image must be a PNG or JPEG file.")
+    stem = re.sub(r"[^a-zA-Z0-9_-]+", "-", source.stem).strip("-")[:60] or "illustration"
+    folder = vault / DRAFTS / "images"
+    if not folder.resolve().is_relative_to((vault / DRAFTS).resolve()) or not (vault / DRAFTS).resolve().is_relative_to(vault):
+        raise Problem("The draft images folder must be inside the vault.")
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / (stem + extension)
+        with target.open("xb") as fh:
+            fh.write(data)
+    except FileExistsError as exc:
+        raise Problem(f"An image named {stem + extension} already exists. Choose a different name.") from exc
+    except OSError as exc:
+        raise Problem(f"Could not save the image: {exc}") from exc
+    print(f"Imported: {target.relative_to(vault).as_posix()}\n"
+          "Use a relative Markdown image link from the draft; check the picture before export.")
+
+
 # ---------- vault-knowledge-bootstrap ----------
 
 def chunks(text: str) -> list[str]:
@@ -1388,6 +1424,7 @@ def build_parser() -> argparse.ArgumentParser:
         "vault", nargs="?")
     add("refresh", cmd_refresh, "rewrite the assistant files inside a vault")
     add("profile-import", cmd_profile_import, "import reviewed teaching notes").add_argument("file")
+    add("image-import", cmd_image_import, "copy a local illustration to drafts").add_argument("file")
     p = add("init", cmd_init, "create a vault")
     for field in ("title", "subject", "audience", "language"):
         p.add_argument(f"--{field}", required=True)

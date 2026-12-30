@@ -104,6 +104,20 @@ class EngineTest(VaultCase):
         self.assertEqual(notes.read_text("utf-8"), "My edited notes")
         self.run_bad("profile-import", str(self.v.parent / "missing.md"))
 
+    def test_import_image_does_not_overwrite_or_accept_non_images(self):
+        source = self.v.parent / "a picture.png"
+        data = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+        source.write_bytes(data)
+        self.assertIn("3-Drafts/images/a-picture.png", self.run_ok("image-import", str(source)))
+        target = self.v / "3-Drafts/images/a-picture.png"
+        self.assertEqual(target.read_bytes(), data)
+        self.assertIn("already exists", self.run_bad("image-import", str(source)))
+        self.assertEqual(target.read_bytes(), data)
+        source.write_bytes(b"not an image")
+        self.assertIn("PNG or JPEG", self.run_bad("image-import", str(source)))
+        self.run_bad("image-import", str(self.v.parent / "missing.png"))
+
     def test_vault_receives_worksheet_workflow(self):
         for folder in (".agents", ".claude"):
             skill = self.v / folder / "skills/content-build/SKILL.md"
@@ -324,10 +338,12 @@ class EngineTest(VaultCase):
             from pypdf import PdfReader
         except ImportError:
             self.skipTest("optional PDF export dependencies are missing")
-        image = self.v / "3-Drafts/shape.png"
-        image.write_bytes(base64.b64decode(
+        source = self.v.parent / "shape.png"
+        source.write_bytes(base64.b64decode(
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII="))
-        name = self.draft("# Attività\n\n![Forma](shape.png)\n\nScrivi una parola.\n\n%%teacher-only%%\n\nSOLUZIONE SEGRETA")
+        self.run_ok("image-import", str(source))
+        image = self.v / "3-Drafts/images/shape.png"
+        name = self.draft("# Attività\n\n![Forma](images/shape.png)\n\nScrivi una parola.\n\n%%teacher-only%%\n\nSOLUZIONE SEGRETA")
         self.run_ok("export", name, "--format", "pdf", "--student")
         pdf = PdfReader(self.v / "5-Exports/Lezione - student.pdf")
         self.assertIn("Scrivi una parola", " ".join(p.extract_text() for p in pdf.pages))
@@ -340,7 +356,7 @@ class EngineTest(VaultCase):
         self.draft("![remote](https://example.com/image.png)\n\n%%teacher-only%%\n")
         self.assertIn("only local vault", self.run_bad("export", name, "--format", "pdf", "--student"))
         image.write_bytes(b"not an image")
-        self.draft("![bad](shape.png)\n\n%%teacher-only%%\n")
+        self.draft("![bad](images/shape.png)\n\n%%teacher-only%%\n")
         self.assertIn("could not be loaded", self.run_bad("export", name, "--format", "pdf", "--student"))
         self.run_bad("export", self.draft("No marker"), "--format", "pdf", "--student")
 
