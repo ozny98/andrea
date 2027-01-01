@@ -11,4 +11,4 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uv run --with pypdf --with pypandoc_binary python -m unittest discover tests
-      - run: uv run --with weasyprint --with pypdf --with pypandoc_binary python -m unittest tests.test_engine.EngineTest.test_pdf_student_export_with_image_and_missing_assets
+      - run: uv run --with weasyprint --with pypdf --with pypandoc_binary python -m unittest tests.test_engine.EngineTest.test_pdf_student_export_with_image_and_missing_assets tests.test_engine.EngineTest.test_pdf_obsidian_images_and_ambiguous_embeds
