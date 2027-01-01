@@ -325,6 +325,9 @@ class EngineTest(VaultCase):
         except ImportError:
             self.skipTest("pypandoc_binary is missing")
         self.run_bad("export", self.draft("No marker"), "--student")
+        legacy = self.draft("# Esercizi\n\nDomanda\n\n## Soluzioni\n\nRisposta")
+        self.assertIn("cannot be separated safely", self.run_bad("export", legacy, "--student"))
+        self.assertFalse((self.v / "5-Exports/Lezione - student.docx").exists())
         f = self.draft("# Verifica\n\nCalcola $\\frac{1}{2}$\n\n%%teacher-only%%\n\nSOLUZIONE [[a.pdf#page=2|A, p. 2]] %%x%%")
         self.run_ok("export", f, "--student")
         self.run_ok("export", f)
@@ -359,6 +362,43 @@ class EngineTest(VaultCase):
         self.draft("![bad](images/shape.png)\n\n%%teacher-only%%\n")
         self.assertIn("could not be loaded", self.run_bad("export", name, "--format", "pdf", "--student"))
         self.run_bad("export", self.draft("No marker"), "--format", "pdf", "--student")
+
+    def test_pdf_obsidian_images_and_ambiguous_embeds(self):
+        try:
+            import weasyprint  # noqa: F401
+            from pypdf import PdfReader
+        except ImportError:
+            self.skipTest("optional PDF export dependencies are missing")
+        data = base64.b64decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+        images = self.v / "3-Drafts/images"
+        images.mkdir()
+        (images / "forma.png").write_bytes(data)
+        name = self.draft("# Attività\n\n![[images/forma.png|300]]\n\n%%teacher-only%%\n\nSEGRETO")
+        self.run_ok("export", name, "--format", "pdf", "--student")
+        pdf_path = self.v / "5-Exports/Lezione - student.pdf"
+        pdf = PdfReader(pdf_path)
+        self.assertTrue(any("/XObject" in p["/Resources"] for p in pdf.pages))
+        self.assertNotIn("SEGRETO", " ".join(p.extract_text() for p in pdf.pages))
+        self.draft("![[forma.png]]\n\n%%teacher-only%%\n")
+        self.run_ok("export", name, "--format", "pdf", "--student")
+        before = pdf_path.read_bytes()
+        self.draft("![[mancante.png|300]]\n\n%%teacher-only%%\n")
+        self.assertIn("not found", self.run_bad("export", name, "--format", "pdf", "--student"))
+        self.assertEqual(pdf_path.read_bytes(), before)
+        (self.v / "Guide/forma.png").write_bytes(data)
+        self.draft("![[forma.png]]\n\n%%teacher-only%%\n")
+        self.assertIn("More than one image", self.run_bad("export", name, "--format", "pdf", "--student"))
+        self.draft("![[3-Drafts/images/forma.png]]\n\n%%teacher-only%%\n")
+        self.run_ok("export", name, "--format", "pdf", "--student")
+        before = pdf_path.read_bytes()
+        outside = self.v.parent / "outside.png"
+        outside.write_bytes(data)
+        self.draft("![[../../outside.png]]\n\n%%teacher-only%%\n")
+        self.assertIn("outside the vault", self.run_bad("export", name, "--format", "pdf", "--student"))
+        self.draft("![[fonte.pdf]]\n\n%%teacher-only%%\n")
+        self.assertIn("cannot include", self.run_bad("export", name, "--format", "pdf", "--student"))
+        self.assertEqual(pdf_path.read_bytes(), before)
 
     def test_materials_are_not_versioned(self):
         self.add()

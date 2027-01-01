@@ -1227,6 +1227,8 @@ def cmd_export(a):
     text = re.sub(r"\A---\n.*?\n---\n", "", text, flags=re.S)
     text = CITE_LINK_RE.sub(lambda m: m.group(0)[1:].split("](", 1)[0], text)
     text = re.sub(r"%%.*?%%", "", text, flags=re.S)
+    if a.format == "pdf":
+        text = pdf_obsidian_images(vault, path, text)
     text = re.sub(r"!?\[\[[^\]|]+\|([^\]]+)\]\]", r"\1", text)
     text = re.sub(r"!?\[\[([^\]]+)\]\]", r"\1", text)
     out = vault / EXPORTS / f"{path.stem}{' - student' if a.student else ''}.{a.format}"
@@ -1238,6 +1240,60 @@ def cmd_export(a):
     pypandoc.convert_text(text, "docx", format="markdown-yaml_metadata_block+lists_without_preceding_blankline",
                           outputfile=str(out), extra_args=["--sandbox"])
     print(f"Exported: {out}")
+
+
+def pdf_obsidian_images(vault: Path, source: Path, text: str) -> str:
+    """Resolve Obsidian image embeds, refusing ambiguous or unsupported embeds."""
+    extensions = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
+
+    def convert(match):
+        reference, sep, size = match.group(1).partition("|")
+        reference, size = reference.strip(), size.strip()
+        name = Path(reference)
+        if not reference or "#" in reference or name.suffix.lower() not in extensions:
+            raise Problem(f"PDF export cannot include the embedded item {reference}. "
+                          "Use a local image or remove the embed after reviewing it.")
+        dimensions = re.fullmatch(r"(\d{1,4})(?:x(\d{1,4}))?", size) if sep else None
+        if sep and (not dimensions or int(dimensions.group(1)) == 0 or
+                    (dimensions.group(2) and int(dimensions.group(2)) == 0)):
+            raise Problem(f"Unsupported image size in embed: {match.group(0)}")
+        candidates = set()
+        escaped = False
+        root_path = vault / name
+        if len(name.parts) > 1 and root_path.resolve().is_relative_to(vault) and root_path.is_file():
+            locations = (root_path,)  # Obsidian paths with folders are vault-relative when possible.
+        else:
+            locations = (source.parent / name, root_path)
+        for location in locations:
+            resolved = location.resolve()
+            if not resolved.is_relative_to(vault):
+                escaped = True
+                continue
+            if resolved.is_file():
+                candidates.add(resolved)
+        if len(name.parts) == 1:
+            for directory, folders, files in os.walk(vault, followlinks=False):
+                folders[:] = [f for f in folders if f not in {".git", ".andrea", ".obsidian"}]
+                if name.name in files:
+                    candidate = (Path(directory) / name).resolve()
+                    if candidate.is_relative_to(vault) and candidate.is_file():
+                        candidates.add(candidate)
+        if not candidates:
+            if escaped:
+                raise Problem(f"Embedded image is outside the vault: {reference}")
+            raise Problem(f"Embedded image not found inside the vault: {reference}")
+        if len(candidates) != 1:
+            raise Problem(f"More than one image is named {reference}; use its full vault-relative path.")
+        uri = next(iter(candidates)).as_uri()
+        attrs = ""
+        if dimensions:
+            attrs = f'{{width={int(dimensions.group(1))}px'
+            if dimensions.group(2):
+                attrs += f' height={int(dimensions.group(2))}px'
+            attrs += "}"
+        return f"![Illustration]({uri}){attrs}"
+
+    return re.sub(r"!\[\[([^\]]+)\]\]", convert, text)
 
 
 def export_pdf(vault: Path, source: Path, text: str, out: Path) -> None:

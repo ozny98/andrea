@@ -132,7 +132,7 @@ Usa uno stile leggibile anche in bianco e nero.
 
 Le immagini dovrebbero aiutare a capire o svolgere l’attività. Puoi fornire una tua immagine, chiedere un disegno semplice oppure, se il tuo assistente dispone di uno strumento adatto, chiedere un’illustrazione generata. La disponibilità degli strumenti varia tra Claude Code e Codex: se non c’è un’immagine adatta, l’assistente può comunque preparare una scheda testuale. Controlla che l’immagine sia appropriata, leggibile e non mostri la risposta.
 
-Per l’esportazione PDF, le immagini devono essere file locali nell’archivio. L’assistente può importare PNG o JPEG nella cartella delle bozze senza sovrascrivere un’immagine esistente. Chiedi di annotare nelle note del docente l’origine dell’immagine e le eventuali attribuzioni. **Non usare immagini di alunni reali o dati personali.**
+Per l’esportazione PDF, le immagini devono essere file locali nell’archivio. L’assistente può importare PNG o JPEG nella cartella delle bozze senza sovrascrivere un’immagine esistente. Le immagini inserite nelle note Obsidian, per esempio `![[immagini/disegno.jpg|300]]`, possono essere incluse nel PDF: se più immagini hanno lo stesso nome, indica il percorso completo all’interno dell’archivio. Gli incorporamenti di note o PDF non sono inseriti automaticamente: l’esportazione li segnala perché tu possa adattare la bozza. Chiedi di annotare nelle note del docente l’origine dell’immagine e le eventuali attribuzioni. **Non usare immagini di alunni reali o dati personali.**
 
 Puoi vedere [un esempio di scheda PDF](../examples/worksheet-example.pdf); è una dimostrazione, non un modello obbligatorio per tutte le classi.
 
@@ -171,7 +171,9 @@ Esporta la versione per gli studenti in PDF e quella completa per il docente.
 Controlla che nel file studenti non compaiano soluzioni o note del docente.
 ```
 
-È disponibile anche l’esportazione Word. Per il PDF può essere necessario installare il componente opzionale WeasyPrint e, su alcuni computer, librerie di sistema. La sezione per il docente deve essere separata nella bozza da una riga contenente solo `%%teacher-only%%`; l’assistente se ne occupa quando prepara il documento. Se il separatore manca, l’esportazione studenti può essere rifiutata.
+È disponibile anche l’esportazione Word, ma la presenza delle immagini nel file Word non è garantita: controlla il risultato e usa il PDF se ti servono le illustrazioni. Per il PDF può essere necessario installare il componente opzionale WeasyPrint e, su alcuni computer, librerie di sistema. La sezione per il docente deve essere separata nella bozza da una riga contenente solo `%%teacher-only%%`; l’assistente se ne occupa quando prepara il documento. Se il separatore manca, l’esportazione studenti può essere rifiutata.
+
+Se parti da una vecchia nota che mescola esercizi e soluzioni, chiedi all’assistente di proporti cosa mettere nelle due versioni. Dopo il tuo accordo, deve preparare una **nuova bozza** con il contenuto per gli studenti separato da quello per il docente, lasciando intatta la nota originale. Non basta aggiungere il separatore alla fine: potrebbe lasciare le risposte nella parte per gli studenti.
 
 I file esportati vanno in `5-Exports`. Apri il file studenti e **controlla ogni pagina**: niente risposte, testi tagliati o immagini mancanti; carattere leggibile, spazio sufficiente per scrivere, numeri di pagina e risultato comprensibile anche in bianco e nero. Controlla separatamente che le soluzioni del docente siano complete e corrette. Se qualcosa non va, chiedi una correzione e una nuova esportazione.
 
